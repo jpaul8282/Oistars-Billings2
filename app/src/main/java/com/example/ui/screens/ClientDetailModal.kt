@@ -88,6 +88,7 @@ import com.example.ui.components.Formatters
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
+import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusDraftBg
@@ -413,8 +414,8 @@ fun ClientDetailModal(
                             badge = {
                                 if (clientSubscriptions.isNotEmpty()) {
                                     Badge(
-                                        containerColor = AccentGold,
-                                        contentColor = Color.Black
+                                        containerColor = NavyLight,
+                                        contentColor = Color.White
                                     ) {
                                         Text("${clientSubscriptions.size}")
                                     }

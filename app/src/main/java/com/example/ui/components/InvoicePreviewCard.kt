@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.InvoiceStatus
+import com.example.ui.theme.NavyDark
+import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusDraftBg
@@ -92,13 +95,13 @@ fun InvoicePreviewCard(
         label = "expand_rotation"
     )
 
-    // High Density color mapping for initial avatars
+    // ING.nl inspired color mapping for initial avatars
     val avatarColors = listOf(
-        Color(0xFF005AC1) to Color(0xFFDDE1FF),
-        Color(0xFF6750A4) to Color(0xFFEADDFF),
-        Color(0xFF006874) to Color(0xFF9EEFFD),
-        Color(0xFF984061) to Color(0xFFFFD9E2),
-        Color(0xFF3B6939) to Color(0xFFBCF0B4)
+        OceanBlue to Color(0xFFFFF1E8),
+        NavyDark to Color(0xFFE9EBF8),
+        NavyLight to Color(0xFFEEEFFF),
+        Color(0xFF007B83) to Color(0xFFE0F4F5),
+        Color(0xFF059669) to Color(0xFFD1FAE5)
     )
     val colorIndex = abs(invoice.clientName.hashCode()) % avatarColors.size
     val (avatarTextColor, avatarBgColor) = avatarColors[colorIndex]
@@ -112,11 +115,6 @@ fun InvoicePreviewCard(
         InvoiceStatus.DRAFT -> Color(0xFF44474E) to Color(0xFFE1E2EC)
     }
 
-    val cardBorder = BorderStrokeConfig(
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-        width = 1.dp
-    )
-
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -129,6 +127,7 @@ fun InvoicePreviewCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
@@ -523,5 +522,3 @@ fun InvoicePreviewCard(
         )
     }
 }
-
-private data class BorderStrokeConfig(val color: Color, val width: androidx.compose.ui.unit.Dp)

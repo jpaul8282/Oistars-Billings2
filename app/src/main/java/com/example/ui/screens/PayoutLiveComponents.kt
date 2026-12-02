@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.service.IngLiveAccountState
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
@@ -64,6 +65,7 @@ fun LivePayoutGatewayStrip(
 ) {
     val badgeColor = if (gatewayStatus.isConnected) StatusPaid else StatusPending
     val stripeColor = if (gatewayStatus.stripeConnected) StatusPaid else StatusPending
+    val ingColor = if (gatewayStatus.ingConnected) StatusPaid else StatusPending
 
     Card(
         modifier = modifier
@@ -125,6 +127,21 @@ fun LivePayoutGatewayStrip(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = stripeColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            color = ingColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = gatewayStatus.ingModeLabel,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ingColor,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -372,7 +389,12 @@ fun LiveStripeConnectCard(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "External Bank: ${stripeState.bankName} •••• ${stripeState.ibanLast4}",
+                                    text = buildString {
+                                        append("External Bank: ${stripeState.bankName} •••• ${stripeState.ibanLast4}")
+                                        if (!stripeState.defaultBankAccountId.isNullOrBlank()) {
+                                            append(" (${stripeState.defaultBankAccountId})")
+                                        }
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -433,6 +455,261 @@ fun LiveStripeConnectCard(
                             )
                             Text(
                                 text = "Set STRIPE_SECRET_KEY (and optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live Stripe EUR balances and dispatch real payouts.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveIngBankConnectCard(
+    ingState: IngLiveAccountState,
+    isSyncing: Boolean,
+    onRefreshIng: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isReady = ingState.isConfigured && ingState.errorMessage == null
+    val statusColor = when {
+        !ingState.isConfigured -> StatusPending
+        ingState.errorMessage != null -> StatusOverdue
+        ingState.isSandbox -> OceanBlue
+        else -> StatusPaid
+    }
+    val modeBadgeText = when {
+        !ingState.isConfigured -> "KEY REQUIRED"
+        ingState.errorMessage != null -> "API ERROR"
+        ingState.isSandbox -> "SANDBOX"
+        else -> "LIVE API"
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("live_ing_bank_connect_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AccentGold.copy(alpha = 0.2f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalance,
+                                contentDescription = "ING Bank Open Banking Integration",
+                                tint = AccentGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "ING Bank Open Banking API",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            if (isReady) {
+                                Icon(
+                                    imageVector = Icons.Default.Verified,
+                                    contentDescription = "ING Connected",
+                                    tint = statusColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${ingState.iban} • BIC: ${ingState.bic}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    color = statusColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = modeBadgeText,
+                        color = statusColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (ingState.isConfigured) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = StatusPaid.copy(alpha = 0.08f)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "ING AVAILABLE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPaid
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = Formatters.formatCurrency(ingState.availableBalanceEur, ingState.currency),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Instant SEPA Ready",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = OceanBlue.copy(alpha = 0.08f)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "ING BOOKED (CLBD)",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = OceanBlue
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = Formatters.formatCurrency(ingState.bookedBalanceEur, ingState.currency),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${ingState.accountsCount} linked IBAN",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ingState.accountId?.let { "ING Resource: $it" } ?: "OAuth2 + AIS v3 + PIS SEPA",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = ingState.statusMessage,
+                                fontSize = 10.sp,
+                                color = if (ingState.errorMessage != null) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onRefreshIng,
+                            enabled = !isSyncing,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_sync_ing_live")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sync,
+                                contentDescription = "Sync ING Bank Balance",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Sync ING", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StatusPending.copy(alpha = 0.1f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = "ING Bank Credentials Configuration",
+                            tint = StatusPending,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            val isMtlsMessage = ingState.statusMessage.contains("mTLS", ignoreCase = true)
+                            Text(
+                                text = if (isMtlsMessage) {
+                                    "ING Bank mTLS Certificate Required"
+                                } else {
+                                    "ING Bank API Credentials Not Configured"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = if (isMtlsMessage) {
+                                    ingState.statusMessage
+                                } else {
+                                    "Set ING_CLIENT_ID & ING_CLIENT_SECRET (plus ING_TLS_CERT_PEM & ING_TLS_KEY_PEM) in the AI Studio Secrets panel to read live ING NL43 balance and initiate direct SEPA transfers."
+                                },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 15.sp

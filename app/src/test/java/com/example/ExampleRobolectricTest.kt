@@ -238,6 +238,14 @@ class ExampleRobolectricTest {
     assertEquals("PAID", event.modifiedOrders.first().status)
     assertEquals("Order #ORD-STATUS-01 status updated to PAID", event.changeDescription)
   }
+
+  @Test
+  fun `verify contact service email configuration`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val resEmail = context.getString(R.string.contact_service_email)
+    assertEquals("info@oistarswebshopbrands.com", resEmail)
+    assertEquals("info@oistarswebshopbrands.com", com.example.ui.components.CONTACT_SERVICE_EMAIL)
+  }
 }
 
 

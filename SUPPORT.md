@@ -18,10 +18,10 @@ For bug reports and technical issues:
 - **Repository Issues**: Open a ticket on GitHub at `https://github.com/jpaul8282/Oistars-Billings2/issues`.
 - Include device information, Android OS version, and steps to reproduce.
 
-### 3. Direct Lead Maintainer Contact
-For enterprise licensing, merchant settlement verification, or store review questions:
-- **Lead Developer**: Jurgen Paul Westerveld
-- **Email**: `westerveldjp@gmail.com`
+### 3. Official Contact Service & Maintainer Support
+For customer inquiries, merchant settlement verification, or store review questions:
+- **Contact Service Email**: `info@oistarswebshopbrands.com`
+- **Lead Developer**: Jurgen Paul Westerveld (`westerveldjp@gmail.com`)
 - **Location**: Amsterdam, Netherlands (CET / UTC+1)
 - **Response SLA**: Inquiries typically answered within 24 to 48 hours.
 

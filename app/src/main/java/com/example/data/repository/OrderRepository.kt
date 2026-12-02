@@ -2,13 +2,17 @@ package com.example.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.example.data.firebase.OperationType
+import com.example.data.firebase.handleFirestoreError
 import com.example.data.local.OrderDao
 import com.example.data.model.Order
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.oistars.billings.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -66,8 +70,10 @@ class OrderRepository(
                 syncSingleOrderToFirestore(order)
             }
             Result.success(order)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error inserting order: ${e.message}", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/orders/${order.id}")
             Result.failure(e)
         }
     }
@@ -82,8 +88,10 @@ class OrderRepository(
                 syncSingleOrderToFirestore(order)
             }
             Result.success(order)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error updating order: ${e.message}", e)
+            handleFirestoreError(e, OperationType.UPDATE, "users/orders/${order.id}")
             Result.failure(e)
         }
     }
@@ -94,16 +102,27 @@ class OrderRepository(
     suspend fun deleteOrder(order: Order, syncToCloud: Boolean = true): Result<Unit> {
         return try {
             orderDao.deleteOrder(order)
-            if (syncToCloud && db != null) {
-                val targetOwner = order.clientID.ifEmpty { "jurgen-westerveld" }
-                db.collection("users")
-                    .document(targetOwner)
-                    .collection("orders")
-                    .document(order.id)
-                    .delete()
-                    .await()
+            val targetOwner = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: order.clientID.takeIf { it.isNotBlank() }
+            if (syncToCloud && db != null && targetOwner != null) {
+                val path = "users/$targetOwner/orders/${order.id}"
+                try {
+                    db.collection("users")
+                        .document(targetOwner)
+                        .collection("orders")
+                        .document(order.id)
+                        .delete()
+                        .await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    handleFirestoreError(e, OperationType.DELETE, path)
+                }
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting order: ${e.message}", e)
             Result.failure(e)
@@ -411,13 +430,27 @@ class OrderRepository(
 
     private suspend fun syncSingleOrderToFirestore(order: Order) {
         val firestore = db ?: return
-        val targetOwner = order.clientID.ifEmpty { "jurgen-westerveld" }
-        firestore.collection("users")
-            .document(targetOwner)
-            .collection("orders")
-            .document(order.id)
-            .set(order.toMap(), SetOptions.merge())
-            .await()
+        val targetOwner = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        val payload = order.toMap().toMutableMap().apply {
+            this["clientID"] = targetOwner
+            this["userId"] = targetOwner
+        }
+        val path = "users/$targetOwner/orders/${order.id}"
+        try {
+            firestore.collection("users")
+                .document(targetOwner)
+                .collection("orders")
+                .document(order.id)
+                .set(payload, SetOptions.merge())
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            throw e
+        }
     }
 }
 

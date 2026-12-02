@@ -1,50 +1,328 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAuthenticated() {
+    // Global safety net: deny everything by default unless explicitly permitted below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return (isAuthenticated() && request.auth.uid == userId) ||
-             (!isAuthenticated() && (userId == 'jurgen-westerveld' || userId == 'default' || userId == 'demo'));
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidUser(data, userId) {
+      return data.uid is string && data.uid == userId &&
+             isValidOptionalString(data, 'email', 254) &&
+             isValidOptionalString(data, 'displayName', 120) &&
+             isValidOptionalString(data, 'businessName', 160) &&
+             isValidOptionalString(data, 'photoUrl', 500) &&
+             (!('role' in data) || data.role == 'BILLING_OWNER') &&
+             isValidOptionalString(data, 'registeredVia', 64) &&
+             (!('createdAt' in data) || data.createdAt is int) &&
+             (!('lastLoginAt' in data) || data.lastLoginAt is int);
+    }
+
+    function isValidClient(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             isValidOptionalString(data, 'contactPerson', 160) &&
+             isValidOptionalString(data, 'email', 254) &&
+             isValidOptionalString(data, 'phone', 64) &&
+             isValidOptionalString(data, 'taxNumber', 64) &&
+             isValidOptionalString(data, 'address', 300) &&
+             isValidOptionalString(data, 'country', 100) &&
+             isValidOptionalString(data, 'currency', 12) &&
+             (!('paymentTermsDays' in data) || data.paymentTermsDays is int) &&
+             isValidOptionalString(data, 'notes', 2000) &&
+             isValidOptionalString(data, 'accountStatus', 40) &&
+             (!('totalInvoiced' in data) || data.totalInvoiced is number) &&
+             (!('totalPaid' in data) || data.totalPaid is number) &&
+             (!('outstandingBalance' in data) || data.outstandingBalance is number) &&
+             (!('openInvoicesCount' in data) || data.openInvoicesCount is int) &&
+             (!('createdAt' in data) || data.createdAt is int);
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.userId is string && data.userId == userId &&
+             data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160 &&
+             isValidOptionalString(data, 'clientEmail', 254) &&
+             isValidOptionalString(data, 'status', 32) &&
+             (!('issueDate' in data) || data.issueDate is int) &&
+             (!('dueDate' in data) || data.dueDate is int) &&
+             isValidOptionalString(data, 'currency', 12) &&
+             isValidOptionalString(data, 'itemsJson', 50000) &&
+             (!('subtotal' in data) || data.subtotal is number) &&
+             (!('taxTotal' in data) || data.taxTotal is number) &&
+             (!('discountTotal' in data) || data.discountTotal is number) &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             (!('amountPaid' in data) || (data.amountPaid is number && data.amountPaid >= 0)) &&
+             isValidOptionalString(data, 'paymentTerms', 120) &&
+             isValidOptionalString(data, 'notes', 2000) &&
+             (!('paidAt' in data) || data.paidAt is int) &&
+             (!('createdAt' in data) || data.createdAt is int);
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.userId is string && data.userId == userId &&
+             data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+             isValidOptionalString(data, 'clientName', 160) &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 160 &&
+             data.amount is number && data.amount >= 0 &&
+             isValidOptionalString(data, 'currency', 12) &&
+             isValidOptionalString(data, 'interval', 32) &&
+             isValidOptionalString(data, 'status', 32) &&
+             (!('nextBillingDate' in data) || data.nextBillingDate is int) &&
+             isValidOptionalString(data, 'notes', 2000) &&
+             (!('createdAt' in data) || data.createdAt is int);
+    }
+
+    function isValidPayment(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.userId is string && data.userId == userId &&
+             data.invoiceId is string && data.invoiceId.size() >= 1 && data.invoiceId.size() <= 128 &&
+             isValidOptionalString(data, 'clientName', 160) &&
+             data.amount is number && data.amount >= 0 &&
+             isValidOptionalString(data, 'currency', 12) &&
+             isValidOptionalString(data, 'paymentMethod', 64) &&
+             isValidOptionalString(data, 'transactionRef', 200) &&
+             (!('paymentDate' in data) || data.paymentDate is int) &&
+             isValidOptionalString(data, 'notes', 2000);
+    }
+
+    function isValidCart(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('updatedAt' in data) || data.updatedAt is int) &&
+             (!('items' in data) || (data.items is list && data.items.size() <= 100));
+    }
+
+    function isValidOrder(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             (
+               ('userId' in data && data.userId is string && data.userId == userId) ||
+               ('clientID' in data && data.clientID is string && data.clientID == userId)
+             ) &&
+             (!('totalAmount' in data) || (data.totalAmount is number && data.totalAmount >= 0)) &&
+             (!('amount' in data) || (data.amount is number && data.amount >= 0)) &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+             (!('createdAt' in data) || data.createdAt is int) &&
+             (!('timestamp' in data) || data.timestamp is int) &&
+             (!('items' in data) || (data.items is list && data.items.size() <= 100)) &&
+             (!('productIDs' in data) || (data.productIDs is list && data.productIDs.size() <= 100)) &&
+             isValidOptionalString(data, 'invoiceId', 128) &&
+             isValidOptionalString(data, 'shippingAddress', 400) &&
+             isValidOptionalString(data, 'customerEmail', 254) &&
+             isValidOptionalString(data, 'customerName', 160);
+    }
+
+    function isValidPayout(data, userId) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             (!('ownerId' in data) || (data.ownerId is string && data.ownerId == userId)) &&
+             isValidOptionalString(data, 'ownerName', 160) &&
+             data.amount is number && data.amount >= 0 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12 &&
+             (!('fee' in data) || data.fee is number) &&
+             (!('netAmount' in data) || data.netAmount is number) &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+             isValidOptionalString(data, 'destinationBank', 160) &&
+             isValidOptionalString(data, 'destinationIban', 64) &&
+             isValidOptionalString(data, 'destinationBic', 32) &&
+             isValidOptionalString(data, 'payoutSpeed', 64) &&
+             isValidOptionalString(data, 'reference', 240) &&
+             (!('initiatedAt' in data) || data.initiatedAt is int) &&
+             (!('estimatedArrivalAt' in data) || data.estimatedArrivalAt is int) &&
+             (!('completedAt' in data) || data.completedAt == null || data.completedAt is int) &&
+             isValidOptionalString(data, 'notes', 2000) &&
+             isValidOptionalString(data, 'stripePayoutId', 160) &&
+             isValidOptionalString(data, 'stripeBalanceTxId', 160) &&
+             (!('stripeArrivalDate' in data) || data.stripeArrivalDate == null || data.stripeArrivalDate is int) &&
+             isValidOptionalString(data, 'providerRail', 64);
+    }
+
+    function isValidSettlementWebhook(data) {
+      return data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 64 &&
+             data.transactionRef is string && data.transactionRef.size() >= 1 && data.transactionRef.size() <= 160 &&
+             data.amount is number &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12 &&
+             isValidOptionalString(data, 'iban', 64) &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+             (!('receivedAt' in data) || data.receivedAt is int);
+    }
+
+    function isValidUserSetting(data) {
+      return data.keys().size() <= 20 &&
+             (!('enabled' in data) || data.enabled is bool) &&
+             isValidOptionalString(data, 'schedule', 160) &&
+             (!('minThreshold' in data) || data.minThreshold is number) &&
+             (!('reserveFloat' in data) || data.reserveFloat is number) &&
+             (!('autoContainEnabled' in data) || data.autoContainEnabled is bool) &&
+             (!('autoContainRiskThreshold' in data) || data.autoContainRiskThreshold is int) &&
+             (!('requireHumanApprovalForPayoutFreeze' in data) || data.requireHumanApprovalForPayoutFreeze is bool) &&
+             (!('strictWafBlocking' in data) || data.strictWafBlocking is bool) &&
+             (!('updatedAt' in data) || data.updatedAt is int);
+    }
+
+    function isValidSecurityThreat(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             isValidOptionalString(data, 'description', 2000) &&
+             isValidOptionalString(data, 'breachType', 100) &&
+             isValidOptionalString(data, 'sourceIp', 100) &&
+             isValidOptionalString(data, 'targetEndpoint', 240) &&
+             isValidOptionalString(data, 'firewallRuleMatched', 160) &&
+             data.severity is string && data.severity.size() >= 1 && data.severity.size() <= 32 &&
+             (!('detectedAt' in data) || data.detectedAt is int) &&
+             data.containmentStatus is string && data.containmentStatus.size() >= 1 && data.containmentStatus.size() <= 48 &&
+             (!('aiRiskScore' in data) || data.aiRiskScore is int) &&
+             isValidOptionalString(data, 'aiRiskLevel', 32) &&
+             isValidOptionalString(data, 'aiAttackVector', 400) &&
+             isValidOptionalString(data, 'aiBlastRadius', 400) &&
+             isValidOptionalString(data, 'aiRecommendedAction', 600) &&
+             isValidOptionalString(data, 'aiRationale', 2000) &&
+             (!('requiresHumanApproval' in data) || data.requiresHumanApproval is bool) &&
+             isValidOptionalString(data, 'approvedBy', 160) &&
+             (!('updatedAt' in data) || data.updatedAt is int);
+    }
+
+    function isValidSecurityAuditLog(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.threatId is string && data.threatId.size() >= 1 && data.threatId.size() <= 128 &&
+             data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 64 &&
+             data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 160 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+             isValidOptionalString(data, 'details', 2000) &&
+             (!('riskScore' in data) || data.riskScore is int) &&
+             (!('timestamp' in data) || data.timestamp is int);
+    }
+
+    function isValidProduct(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             data.price is number && data.price >= 0 &&
+             (!('stockQuantity' in data) || (data.stockQuantity is int && data.stockQuantity >= 0)) &&
+             isValidOptionalString(data, 'description', 2000) &&
+             isValidOptionalString(data, 'imageUrl', 500) &&
+             isValidOptionalString(data, 'category', 80);
     }
 
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUser(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       match /clients/{clientId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(clientId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(clientId) && isValidClient(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(clientId) && isValidClient(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(clientId);
       }
 
       match /invoices/{invoiceId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(invoiceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(invoiceId) && isValidInvoice(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(invoiceId) && isValidInvoice(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(invoiceId);
       }
 
       match /subscriptions/{subscriptionId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(subscriptionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(subscriptionId) && isValidSubscription(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(subscriptionId) && isValidSubscription(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(subscriptionId);
       }
 
       match /payments/{paymentId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(paymentId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(paymentId) && isValidPayment(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(paymentId) && isValidPayment(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(paymentId);
       }
 
       match /cart/{cartDoc} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(cartDoc);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(cartDoc) && isValidCart(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(cartDoc) && isValidCart(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(cartDoc);
       }
 
       match /orders/{orderId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(orderId) && isValidOrder(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(orderId) && isValidOrder(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(orderId);
       }
 
-      match /{allChildren=**} {
-        allow read, write: if isOwner(userId);
+      match /payouts/{payoutId} {
+        allow get: if isOwner(userId) && isValidId(payoutId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(payoutId) && isValidPayout(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(payoutId) && isValidPayout(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(payoutId);
+      }
+
+      match /settlement_webhooks/{webhookId} {
+        allow get: if isOwner(userId) && isValidId(webhookId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(webhookId) && isValidSettlementWebhook(incoming());
+        allow update: if isOwner(userId) && isValidId(webhookId) && isValidSettlementWebhook(incoming());
+        allow delete: if isOwner(userId) && isValidId(webhookId);
+      }
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(settingId) && isValidUserSetting(incoming());
+        allow update: if isOwner(userId) && isValidId(settingId) && isValidUserSetting(incoming());
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /security_threats/{threatId} {
+        allow get: if isOwner(userId) && isValidId(threatId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(threatId) && isValidSecurityThreat(incoming());
+        allow update: if isOwner(userId) && isValidId(threatId) && isValidSecurityThreat(incoming());
+        allow delete: if isOwner(userId) && isValidId(threatId);
+      }
+
+      match /security_audit_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) && isValidSecurityAuditLog(incoming());
+        allow update: if isOwner(userId) && isValidId(logId) && isValidSecurityAuditLog(incoming());
+        allow delete: if isOwner(userId) && isValidId(logId);
       }
     }
 
     match /products/{productId} {
-      allow read: if true;
-      allow write: if isAuthenticated() || isOwner('jurgen-westerveld');
+      allow get, list: if true;
+      allow create, update: if isSignedIn() && isValidId(productId) && isValidProduct(incoming());
+      allow delete: if false;
     }
   }
 }

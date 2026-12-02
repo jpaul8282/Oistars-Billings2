@@ -5,6 +5,7 @@ const cors = require("cors");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const https = require("https");
 
 // --- Firebase Admin SDK Initialization ---
 const serviceAccountPath = process.env.SERVICE_ACCOUNT_KEY_PATH || path.join(__dirname, "serviceAccountKey.json");
@@ -455,8 +456,18 @@ app.get("/api/stripe/balance", async (req, res) => {
       return eur ? Math.round(Number(eur.amount || 0)) / 100 : 0.0;
     };
 
-    const extAccounts = account?.external_accounts?.data || [];
-    const primaryBank = extAccounts[0] || null;
+    const extAccounts = Array.isArray(account?.external_accounts?.data)
+      ? account.external_accounts.data.filter(x => !x.object || x.object === "bank_account")
+      : [];
+    const externalBanks = extAccounts.map(b => ({
+      id: b.id || "",
+      bankName: b.bank_name || "ING Bank N.V.",
+      last4: b.last4 || "2146",
+      currency: (b.currency || "eur").toUpperCase(),
+      defaultForCurrency: Boolean(b.default_for_currency),
+      status: b.status || "verified"
+    }));
+    const primaryBank = externalBanks.find(b => b.defaultForCurrency) || externalBanks[0] || null;
     const isLive = stripeKey.startsWith("sk_live_") || stripeKey.startsWith("rk_live_");
 
     return res.json({
@@ -467,8 +478,10 @@ app.get("/api/stripe/balance", async (req, res) => {
       accountId: account?.id || connectAccountId || null,
       accountEmail: account?.email || null,
       payoutsEnabled: Boolean(account?.payouts_enabled ?? true),
-      bankName: primaryBank?.bank_name || "ING Bank N.V.",
+      bankName: primaryBank?.bankName || "ING Bank N.V.",
       ibanLast4: primaryBank?.last4 || "2146",
+      defaultBankAccountId: primaryBank?.id || null,
+      externalBanks,
       scheduleInterval: account?.settings?.payouts?.schedule?.interval || "manual",
       timestamp: Date.now()
     });
@@ -534,6 +547,7 @@ app.post("/api/stripe/payouts", async (req, res) => {
       destinationBank = "ING Bank N.V.",
       destinationIban = "NL43 INGB 0006 3721 46",
       destinationBic = "INGBNL2A",
+      destinationBankAccountId = "",
       reference = "Owner Draw - Oistars International",
       connectAccountId = ""
     } = req.body || {};
@@ -552,21 +566,27 @@ app.post("/api/stripe/payouts", async (req, res) => {
     }
 
     const stripeMethod = method === "instant" || method === "STRIPE_INSTANT" ? "instant" : "standard";
+    const payoutParams = {
+      amount: amountCents,
+      currency: (currency || "eur").toLowerCase(),
+      method: stripeMethod,
+      description: reference,
+      statement_descriptor: "OISTARS PAYOUT",
+      "metadata[userId]": userId,
+      "metadata[ownerName]": ownerName,
+      "metadata[destinationBank]": destinationBank,
+      "metadata[destinationIban]": destinationIban,
+      "metadata[destinationBic]": destinationBic
+    };
+    const trimmedDestId = String(destinationBankAccountId || "").trim();
+    if (trimmedDestId.startsWith("ba_") || trimmedDestId.startsWith("card_")) {
+      payoutParams.destination = trimmedDestId;
+    }
+
     const stripePayout = await stripeRequest(
       "POST",
       "/payouts",
-      {
-        amount: amountCents,
-        currency: (currency || "eur").toLowerCase(),
-        method: stripeMethod,
-        description: reference,
-        statement_descriptor: "OISTARS PAYOUT",
-        "metadata[userId]": userId,
-        "metadata[ownerName]": ownerName,
-        "metadata[destinationBank]": destinationBank,
-        "metadata[destinationIban]": destinationIban,
-        "metadata[destinationBic]": destinationBic
-      },
+      payoutParams,
       stripeKey,
       connectAccountId
     );
@@ -646,7 +666,131 @@ app.post("/api/stripe/payouts/:id/cancel", async (req, res) => {
   }
 });
 
-// Stripe Live Webhook Receiver (payout.created, payout.paid, payout.failed, payout.canceled)
+// Create a Stripe PaymentIntent for Order / Invoice Collection
+app.post("/api/stripe/payment-intents", async (req, res) => {
+  try {
+    const {
+      userId = "jurgen-westerveld",
+      amount,
+      currency = "eur",
+      customerEmail = "",
+      invoiceId = "",
+      orderId = "",
+      description = "Oistars Billings Payment"
+    } = req.body || {};
+
+    const stripeKey = getStripeKey(req);
+    if (!stripeKey) {
+      return res.status(400).json({
+        error: "STRIPE_SECRET_KEY is not configured. Add your Stripe secret key in AI Studio Secrets."
+      });
+    }
+
+    const numericAmount = Number(amount);
+    const amountCents = Math.round(numericAmount * 100);
+    if (!numericAmount || amountCents <= 0) {
+      return res.status(400).json({ error: "Valid positive amount is required." });
+    }
+
+    const pi = await stripeRequest(
+      "POST",
+      "/payment_intents",
+      {
+        amount: amountCents,
+        currency: (currency || "eur").toLowerCase(),
+        "automatic_payment_methods[enabled]": "true",
+        description,
+        ...(customerEmail ? { receipt_email: customerEmail } : {}),
+        "metadata[userId]": userId,
+        ...(invoiceId ? { "metadata[invoiceId]": invoiceId } : {}),
+        ...(orderId ? { "metadata[orderId]": orderId } : {})
+      },
+      stripeKey
+    );
+
+    const rawPublishable = (process.env.STRIPE_PUBLISHABLE_KEY || "").trim();
+    const publishableKey = rawPublishable.startsWith("pk_") && !rawPublishable.includes("PLACEHOLDER")
+      ? rawPublishable
+      : null;
+
+    return res.status(201).json({
+      success: true,
+      id: pi.id,
+      clientSecret: pi.client_secret,
+      publishableKey,
+      amount: Math.round(Number(pi.amount || 0)) / 100,
+      currency: (pi.currency || "eur").toUpperCase(),
+      status: pi.status,
+      mode: stripeKey.startsWith("sk_live_") || stripeKey.startsWith("rk_live_") ? "live" : "test"
+    });
+  } catch (error) {
+    console.error("[Stripe PaymentIntent Error]", error);
+    return res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+// Create a Stripe Checkout Session for Order / Invoice Payment
+app.post("/api/stripe/checkout-sessions", async (req, res) => {
+  try {
+    const {
+      userId = "jurgen-westerveld",
+      amount,
+      currency = "eur",
+      productName = "Oistars Billings Order",
+      customerEmail = "",
+      successUrl = "https://example.com/checkout/success?session_id={CHECKOUT_SESSION_ID}",
+      cancelUrl = "https://example.com/checkout/cancel",
+      invoiceId = "",
+      orderId = ""
+    } = req.body || {};
+
+    const stripeKey = getStripeKey(req);
+    if (!stripeKey) {
+      return res.status(400).json({
+        error: "STRIPE_SECRET_KEY is not configured. Add your Stripe secret key in AI Studio Secrets."
+      });
+    }
+
+    const numericAmount = Number(amount);
+    const amountCents = Math.round(numericAmount * 100);
+    if (!numericAmount || amountCents <= 0) {
+      return res.status(400).json({ error: "Valid positive amount is required." });
+    }
+
+    const session = await stripeRequest(
+      "POST",
+      "/checkout/sessions",
+      {
+        mode: "payment",
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": (currency || "eur").toLowerCase(),
+        "line_items[0][price_data][unit_amount]": amountCents,
+        "line_items[0][price_data][product_data][name]": productName,
+        ...(customerEmail ? { customer_email: customerEmail } : {}),
+        "metadata[userId]": userId,
+        ...(invoiceId ? { "metadata[invoiceId]": invoiceId } : {}),
+        ...(orderId ? { "metadata[orderId]": orderId } : {})
+      },
+      stripeKey
+    );
+
+    return res.status(201).json({
+      success: true,
+      sessionId: session.id,
+      url: session.url,
+      status: session.status,
+      amount: numericAmount,
+      currency: (currency || "eur").toUpperCase()
+    });
+  } catch (error) {
+    console.error("[Stripe Checkout Session Error]", error);
+    return res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+// Stripe Live Webhook Receiver (payout.*, payment_intent.*, checkout.session.*)
 app.post("/api/webhooks/stripe", async (req, res) => {
   try {
     const sig = req.headers["stripe-signature"];
@@ -677,6 +821,18 @@ app.post("/api/webhooks/stripe", async (req, res) => {
         db.collection("settlement_webhooks").add(webhookLog),
         db.collection("users").doc(userId).collection("settlement_webhooks").doc(`WHK-${event.id || obj.id}`).set(webhookLog, { merge: true })
       ]);
+    } else if ((eventType === "payment_intent.succeeded" || eventType === "checkout.session.completed") && obj.id) {
+      const amountVal = Math.round(Number(obj.amount_received || obj.amount_total || obj.amount || 0)) / 100;
+      const currencyVal = (obj.currency || "eur").toUpperCase();
+      const paymentLog = {
+        provider: "STRIPE_CHECKOUT_WEBHOOK",
+        transactionRef: obj.id,
+        amount: amountVal,
+        currency: currencyVal,
+        status: "SETTLED",
+        receivedAt: Date.now()
+      };
+      await db.collection("users").doc(userId).collection("settlement_webhooks").doc(`WHK-${event.id || obj.id}`).set(paymentLog, { merge: true });
     }
 
     return res.json({ received: true, type: eventType });
@@ -713,21 +869,26 @@ app.post("/api/payouts/initiate", async (req, res) => {
       if (!numericAmount || amountCents <= 0) {
         return res.status(400).json({ error: "Valid positive payout amount is required." });
       }
+      const payoutParams = {
+        amount: amountCents,
+        currency: (currency || "eur").toLowerCase(),
+        method: speed === "STRIPE_STANDARD" ? "standard" : "instant",
+        description: reference,
+        statement_descriptor: "OISTARS PAYOUT",
+        "metadata[userId]": userId,
+        "metadata[ownerName]": ownerName,
+        "metadata[destinationBank]": destinationBank,
+        "metadata[destinationIban]": destinationIban,
+        "metadata[destinationBic]": destinationBic
+      };
+      const destId = String(req.body.destinationBankAccountId || "").trim();
+      if (destId.startsWith("ba_") || destId.startsWith("card_")) {
+        payoutParams.destination = destId;
+      }
       const stripePayout = await stripeRequest(
         "POST",
         "/payouts",
-        {
-          amount: amountCents,
-          currency: (currency || "eur").toLowerCase(),
-          method: speed === "STRIPE_STANDARD" ? "standard" : "instant",
-          description: reference,
-          statement_descriptor: "OISTARS PAYOUT",
-          "metadata[userId]": userId,
-          "metadata[ownerName]": ownerName,
-          "metadata[destinationBank]": destinationBank,
-          "metadata[destinationIban]": destinationIban,
-          "metadata[destinationBic]": destinationBic
-        },
+        payoutParams,
         stripeKey,
         req.body.connectAccountId || ""
       );
@@ -751,6 +912,37 @@ app.post("/api/payouts/initiate", async (req, res) => {
         payout: payoutRecord,
         webhook: webhookRecord,
         message: `Live Stripe payout ${stripePayout.id} (${payoutRecord.status}) processed`
+      });
+    }
+
+    if (rail === "ING" || String(speed).startsWith("ING_")) {
+      const creds = getIngCredentials(req);
+      if (!creds.configured) {
+        return res.status(400).json({
+          error: "ING_CLIENT_ID and ING_CLIENT_SECRET are not configured. Set them in AI Studio Secrets."
+        });
+      }
+      const numericAmount = Number(amount);
+      if (!numericAmount || numericAmount <= 0) {
+        return res.status(400).json({ error: "Valid positive payout amount is required." });
+      }
+      const result = await executeIngSepaTransfer({
+        creds,
+        userId,
+        ownerName,
+        amount: numericAmount,
+        currency,
+        destinationBank,
+        destinationIban,
+        destinationBic,
+        reference
+      });
+      return res.status(201).json({
+        success: true,
+        payout: result.payout,
+        ingPayment: result.ingPayment,
+        webhook: result.webhook,
+        message: `ING Bank transfer ${result.ingPayment.paymentId || result.payout.id} (${result.payout.status}) initiated`
       });
     }
 
@@ -866,6 +1058,452 @@ app.post("/api/payouts/rules", async (req, res) => {
   } catch (error) {
     console.error("Error saving payout rules:", error);
     return res.status(500).json({ error: error.message });
+  }
+});
+
+// =========================================================================
+// 4B. ING BANK OPEN BANKING API (OAuth2, AIS v3 Accounts/Balances & PIS SEPA)
+// =========================================================================
+
+function isValidIngCredential(val) {
+  return Boolean(val && String(val).trim().length > 0 && !String(val).includes("PLACEHOLDER"));
+}
+
+function normalizeIban(iban) {
+  return String(iban || "NL43INGB0006372146").replace(/\s+/g, "").toUpperCase();
+}
+
+function getIngCredentials(req) {
+  const envClientId = process.env.ING_CLIENT_ID || "";
+  const envClientSecret = process.env.ING_CLIENT_SECRET || "";
+  const headerClientId = (req && req.headers && req.headers["x-ing-client-id"]) || "";
+  const headerClientSecret = (req && req.headers && req.headers["x-ing-client-secret"]) || "";
+
+  const clientId = (isValidIngCredential(envClientId) ? envClientId : headerClientId).trim();
+  const clientSecret = (isValidIngCredential(envClientSecret) ? envClientSecret : headerClientSecret).trim();
+  const rawBaseUrl = (
+    (req && req.headers && req.headers["x-ing-base-url"]) ||
+    process.env.ING_API_BASE_URL ||
+    "https://api.sandbox.ing.com"
+  ).trim().replace(/\/+$/, "");
+  const iban = normalizeIban(process.env.ING_IBAN || "NL43INGB0006372146");
+  const signingKeyPem = (process.env.ING_SIGNING_KEY_PEM || "").replace(/\\n/g, "\n").trim();
+  const tlsCertPem = (process.env.ING_TLS_CERT_PEM || "").replace(/\\n/g, "\n").trim();
+  const tlsKeyPem = (process.env.ING_TLS_KEY_PEM || "").replace(/\\n/g, "\n").trim();
+
+  return {
+    configured: isValidIngCredential(clientId) && isValidIngCredential(clientSecret),
+    clientId,
+    clientSecret,
+    baseUrl: rawBaseUrl,
+    mode: rawBaseUrl.includes("sandbox") ? "sandbox" : "production",
+    iban,
+    signingKeyPem: signingKeyPem.includes("BEGIN") ? signingKeyPem : "",
+    tlsCertPem: isValidIngCredential(tlsCertPem) && tlsCertPem.includes("BEGIN CERTIFICATE") ? tlsCertPem : "",
+    tlsKeyPem: (isValidIngCredential(tlsKeyPem) && tlsKeyPem.includes("BEGIN") ? tlsKeyPem : "") ||
+      (isValidIngCredential(signingKeyPem) && signingKeyPem.includes("BEGIN") ? signingKeyPem : "")
+  };
+}
+
+function buildIngSignedHeaders({ method, reqPath, bodyString, creds, accessToken = "" }) {
+  const dateHeader = new Date().toUTCString();
+  const digestHash = crypto.createHash("sha256").update(bodyString || "", "utf8").digest("base64");
+  const digestHeader = `SHA-256=${digestHash}`;
+
+  const headers = {
+    Accept: "application/json",
+    Date: dateHeader,
+    Digest: digestHeader,
+    "X-ING-Client-ID": creds.clientId
+  };
+
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  } else {
+    const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString("base64");
+    headers.Authorization = `Basic ${basic}`;
+  }
+
+  if (creds.signingKeyPem) {
+    const signingString = `(request-target): ${method.toLowerCase()} ${reqPath}\ndate: ${dateHeader}\ndigest: ${digestHeader}`;
+    const signer = crypto.createSign("RSA-SHA256");
+    signer.update(signingString);
+    signer.end();
+    const signatureB64 = signer.sign(creds.signingKeyPem, "base64");
+    const sigValue = `keyId="${creds.clientId}",algorithm="rsa-sha256",headers="(request-target) date digest",signature="${signatureB64}"`;
+    headers.Signature = sigValue;
+  }
+
+  return headers;
+}
+
+async function ingRawHttpCall({ url, method, headers, body = "", creds }) {
+  if (url.startsWith("https://") && creds.tlsCertPem && creds.tlsKeyPem) {
+    return new Promise((resolve, reject) => {
+      const target = new URL(url);
+      const req = https.request(
+        {
+          hostname: target.hostname,
+          port: target.port || 443,
+          path: `${target.pathname}${target.search}`,
+          method,
+          headers,
+          cert: creds.tlsCertPem,
+          key: creds.tlsKeyPem
+        },
+        (res) => {
+          const chunks = [];
+          res.on("data", (d) => chunks.push(d));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            resolve({
+              ok: (res.statusCode || 500) >= 200 && (res.statusCode || 500) < 300,
+              status: res.statusCode || 500,
+              text
+            });
+          });
+        }
+      );
+      req.on("error", reject);
+      if (body) req.write(body);
+      req.end();
+    });
+  }
+
+  const resp = await fetch(url, {
+    method,
+    headers,
+    ...(body ? { body } : {})
+  });
+  return {
+    ok: resp.ok,
+    status: resp.status,
+    text: await resp.text()
+  };
+}
+
+async function getIngOAuthToken(creds) {
+  const tokenPath = "/oauth2/token";
+  const formBody = new URLSearchParams({
+    grant_type: "client_credentials",
+    scope: "payment-accounts:balances:view payment-accounts:transactions:view payment-initiation:sepa-credit-transfers:create"
+  }).toString();
+
+  const headers = buildIngSignedHeaders({
+    method: "POST",
+    reqPath: tokenPath,
+    bodyString: formBody,
+    creds,
+    accessToken: ""
+  });
+  headers["Content-Type"] = "application/x-www-form-urlencoded";
+
+  const resp = await ingRawHttpCall({
+    url: `${creds.baseUrl}${tokenPath}`,
+    method: "POST",
+    headers,
+    body: formBody,
+    creds
+  });
+  const text = resp.text;
+  let json = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch (_) {
+    json = { message: text };
+  }
+  if (!resp.ok || !json.access_token) {
+    const msg = json.error_description || json.message || json.error || `ING OAuth HTTP ${resp.status}`;
+    const err = new Error(msg);
+    err.statusCode = resp.status || 502;
+    throw err;
+  }
+  return json.access_token;
+}
+
+async function ingApiRequest({ method, reqPath, bodyObj = null, creds, accessToken }) {
+  const bodyString = bodyObj ? JSON.stringify(bodyObj) : "";
+  const headers = buildIngSignedHeaders({
+    method,
+    reqPath,
+    bodyString,
+    creds,
+    accessToken
+  });
+  if (bodyObj) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const resp = await ingRawHttpCall({
+    url: `${creds.baseUrl}${reqPath}`,
+    method,
+    headers,
+    body: bodyObj ? bodyString : "",
+    creds
+  });
+  const text = resp.text;
+  let json = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch (_) {
+    json = { raw: text };
+  }
+  if (!resp.ok) {
+    const tppMsg = Array.isArray(json.tppMessages) && json.tppMessages[0] ? json.tppMessages[0].text : "";
+    const msg = tppMsg || json.message || json.error_description || json.error || `ING API HTTP ${resp.status}`;
+    const err = new Error(msg);
+    err.statusCode = resp.status || 502;
+    throw err;
+  }
+  return json;
+}
+
+function mapIngStatusToApp(ingTxStatus) {
+  switch (String(ingTxStatus || "").toUpperCase()) {
+    case "ACSC":
+    case "ACCC":
+    case "SETTLED":
+      return "COMPLETED";
+    case "RJCT":
+    case "CANC":
+      return "FAILED";
+    case "ACTC":
+    case "ACCP":
+    case "ACSP":
+    case "PDNG":
+    case "RCVD":
+    default:
+      return "PROCESSING";
+  }
+}
+
+async function executeIngSepaTransfer({
+  creds,
+  userId,
+  ownerName,
+  amount,
+  currency = "EUR",
+  destinationBank = "ING Bank N.V.",
+  destinationIban = "NL43 INGB 0006 3721 46",
+  destinationBic = "INGBNL2A",
+  reference = "Owner Draw - Oistars International"
+}) {
+  const accessToken = await getIngOAuthToken(creds);
+  const debtorIban = creds.iban;
+  const creditorIban = normalizeIban(destinationIban);
+  const payload = {
+    instructedAmount: {
+      currency: (currency || "EUR").toUpperCase(),
+      amount: Number(amount).toFixed(2)
+    },
+    debtorAccount: { iban: debtorIban },
+    creditorAccount: { iban: creditorIban },
+    creditorName: ownerName || "Jurgen Paul Westerveld",
+    remittanceInformationUnstructured: (reference || "Owner Draw").slice(0, 140)
+  };
+
+  const ingResp = await ingApiRequest({
+    method: "POST",
+    reqPath: "/payment-initiation/sepa-credit-transfers",
+    bodyObj: payload,
+    creds,
+    accessToken
+  });
+
+  const paymentId = ingResp.paymentId || `ING-${Date.now()}`;
+  const txStatus = ingResp.transactionStatus || "ACCP";
+  const appStatus = mapIngStatusToApp(txStatus);
+  if (appStatus === "FAILED") {
+    const err = new Error(`ING Bank rejected SEPA transfer (${txStatus})`);
+    err.statusCode = 422;
+    throw err;
+  }
+
+  const now = Date.now();
+  const payoutRecord = {
+    id: paymentId,
+    ownerId: userId,
+    ownerName,
+    amount: Number(amount),
+    currency: (currency || "EUR").toUpperCase(),
+    fee: 0.0,
+    netAmount: Number(amount),
+    status: appStatus,
+    destinationBank,
+    destinationIban,
+    destinationBic,
+    payoutSpeed: "ING_SEPA_INSTANT",
+    reference,
+    initiatedAt: now,
+    estimatedArrivalAt: appStatus === "COMPLETED" ? now : now + 15000,
+    completedAt: appStatus === "COMPLETED" ? now : null,
+    notes: `ING Open Banking SEPA (${paymentId}) • Status: ${txStatus}`,
+    ingTransactionId: paymentId,
+    providerRail: "ING"
+  };
+
+  const webhookRecord = {
+    provider: "ING_OPEN_BANKING",
+    transactionRef: paymentId,
+    amount: payoutRecord.amount,
+    currency: payoutRecord.currency,
+    iban: destinationIban,
+    status: appStatus === "COMPLETED" ? "SETTLED" : "DISPATCHED",
+    receivedAt: now
+  };
+
+  await Promise.all([
+    db.collection("users").doc(userId).collection("payouts").doc(paymentId).set(payoutRecord, { merge: true }),
+    db.collection("settlement_webhooks").add(webhookRecord),
+    db.collection("users").doc(userId).collection("settlement_webhooks").doc(`WHK-${paymentId}`).set(webhookRecord, { merge: true })
+  ]);
+
+  return { payout: payoutRecord, ingPayment: ingResp, webhook: webhookRecord };
+}
+
+// ING Bank Open Banking Status & Live Account Balances (GET /v3/accounts & /balances)
+async function handleIngAccountBalance(req, res) {
+  try {
+    const creds = getIngCredentials(req);
+    if (!creds.configured) {
+      return res.json({
+        configured: false,
+        mode: "unconfigured",
+        iban: creds.iban,
+        bic: "INGBNL2A",
+        bankName: "ING Bank N.V.",
+        bookedBalanceEur: 0.0,
+        availableBalanceEur: 0.0,
+        accountsCount: 0,
+        message: "ING_CLIENT_ID and ING_CLIENT_SECRET are not configured on backend",
+        timestamp: Date.now()
+      });
+    }
+
+    const accessToken = await getIngOAuthToken(creds);
+    const accountsResp = await ingApiRequest({
+      method: "GET",
+      reqPath: "/v3/accounts",
+      creds,
+      accessToken
+    });
+
+    const accounts = Array.isArray(accountsResp.accounts) ? accountsResp.accounts : [];
+    const targetAccount =
+      accounts.find(a => normalizeIban(a.iban) === creds.iban) ||
+      accounts[0] ||
+      null;
+
+    if (!targetAccount) {
+      return res.json({
+        configured: true,
+        mode: creds.mode,
+        iban: creds.iban,
+        bic: "INGBNL2A",
+        bankName: "ING Bank N.V.",
+        bookedBalanceEur: 0.0,
+        availableBalanceEur: 0.0,
+        accountsCount: 0,
+        message: "ING OAuth authenticated, no accessible IBAN accounts returned",
+        timestamp: Date.now()
+      });
+    }
+
+    const accountId = targetAccount.resourceId || targetAccount.id || targetAccount.iban;
+    const balancesResp = await ingApiRequest({
+      method: "GET",
+      reqPath: `/v3/accounts/${encodeURIComponent(accountId)}/balances`,
+      creds,
+      accessToken
+    });
+
+    const balances = Array.isArray(balancesResp.balances) ? balancesResp.balances : [];
+    const pickBalance = (types) => {
+      for (const t of types) {
+        const match = balances.find(b => String(b.balanceType || "").toUpperCase() === t);
+        if (match && match.balanceAmount && match.balanceAmount.amount !== undefined) {
+          return Number(match.balanceAmount.amount) || 0.0;
+        }
+      }
+      return balances[0]?.balanceAmount?.amount !== undefined ? Number(balances[0].balanceAmount.amount) || 0.0 : 0.0;
+    };
+
+    const bookedBalanceEur = pickBalance(["CLBD", "PRCD"]);
+    const availableBalanceEur = pickBalance(["ITAV", "XPCD", "CLBD"]);
+
+    return res.json({
+      configured: true,
+      mode: creds.mode,
+      accountId,
+      iban: targetAccount.iban || creds.iban,
+      bic: "INGBNL2A",
+      bankName: targetAccount.name || "ING Bank N.V.",
+      currency: targetAccount.currency || "EUR",
+      bookedBalanceEur,
+      availableBalanceEur,
+      accountsCount: accounts.length,
+      balances,
+      timestamp: Date.now()
+    });
+  } catch (error) {
+    console.error("[ING Bank Balance Error]", error);
+    return res.status(error.statusCode || 500).json({
+      configured: true,
+      error: error.message
+    });
+  }
+}
+
+app.get("/api/ing/status", handleIngAccountBalance);
+app.get("/api/ing/accounts", handleIngAccountBalance);
+
+// Initiate a Real SEPA Credit Transfer via ING Bank Payment Initiation API
+app.post("/api/ing/payouts", async (req, res) => {
+  try {
+    const {
+      userId = "jurgen-westerveld",
+      ownerName = "Jurgen Paul Westerveld",
+      amount,
+      currency = "EUR",
+      destinationBank = "ING Bank N.V.",
+      destinationIban = "NL43 INGB 0006 3721 46",
+      destinationBic = "INGBNL2A",
+      reference = "Owner Draw - Oistars International"
+    } = req.body || {};
+
+    const creds = getIngCredentials(req);
+    if (!creds.configured) {
+      return res.status(400).json({
+        error: "ING_CLIENT_ID and ING_CLIENT_SECRET are not configured. Set them in AI Studio Secrets."
+      });
+    }
+
+    const numericAmount = Number(amount);
+    if (!numericAmount || numericAmount <= 0) {
+      return res.status(400).json({ error: "Valid positive payout amount is required." });
+    }
+
+    const result = await executeIngSepaTransfer({
+      creds,
+      userId,
+      ownerName,
+      amount: numericAmount,
+      currency,
+      destinationBank,
+      destinationIban,
+      destinationBic,
+      reference
+    });
+
+    return res.status(201).json({
+      success: true,
+      payout: result.payout,
+      ingPayment: result.ingPayment,
+      webhook: result.webhook
+    });
+  } catch (error) {
+    console.error("[ING Bank Payout Error]", error);
+    return res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 

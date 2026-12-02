@@ -260,8 +260,8 @@ fun FirestoreClientsScreen(
                         Button(
                             onClick = { showAddClientDialog = true },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentGold,
-                                contentColor = NavyDark
+                                containerColor = OceanBlue,
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),

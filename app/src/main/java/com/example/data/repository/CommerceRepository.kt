@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.example.data.firebase.OperationType
+import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.Cart
 import com.example.data.model.CartItem
 import com.example.data.model.Order
@@ -10,6 +12,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.oistars.billings.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -29,7 +32,7 @@ class CommerceRepository(
         val collectionRef = db.collection("products")
         val listener = collectionRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.w(TAG, "Error observing products: ${error.message}", error)
+                handleFirestoreError(error, OperationType.LIST, "products")
                 // Fallback to default catalog on error or offline
                 trySend(Product.defaultCatalog())
                 return@addSnapshotListener
@@ -60,14 +63,22 @@ class CommerceRepository(
                 Log.d(TAG, "Successfully seeded default products to Firestore")
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Seed default products skipped or offline: ${e.message}")
+            handleFirestoreError(e, OperationType.WRITE, "products")
             Result.failure(e)
         }
     }
 
     // --- Cart ---
     fun observeUserCart(userId: String): Flow<Cart> = callbackFlow {
+        if (userId.isBlank()) {
+            trySend(Cart(userId = ""))
+            close()
+            return@callbackFlow
+        }
+        val path = "users/$userId/cart/active_cart"
         val docRef = db.collection("users")
             .document(userId)
             .collection("cart")
@@ -75,7 +86,7 @@ class CommerceRepository(
 
         val listener = docRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.w(TAG, "Error observing cart: ${error.message}", error)
+                handleFirestoreError(error, OperationType.GET, path)
                 trySend(Cart(userId = userId))
                 return@addSnapshotListener
             }
@@ -90,6 +101,10 @@ class CommerceRepository(
     }
 
     suspend fun saveUserCart(cart: Cart): Result<Unit> {
+        if (cart.userId.isBlank()) {
+            return Result.failure(IllegalStateException("User must be signed in before saving cart to Firestore."))
+        }
+        val path = "users/${cart.userId}/cart/active_cart"
         return try {
             db.collection("users")
                 .document(cart.userId)
@@ -98,13 +113,19 @@ class CommerceRepository(
                 .set(cart.toMap(), SetOptions.merge())
                 .await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error saving cart: ${e.message}", e)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
     suspend fun clearUserCart(userId: String): Result<Unit> {
+        if (userId.isBlank()) {
+            return Result.failure(IllegalStateException("User must be signed in before clearing cart in Firestore."))
+        }
+        val path = "users/$userId/cart/active_cart"
         return try {
             db.collection("users")
                 .document(userId)
@@ -113,8 +134,10 @@ class CommerceRepository(
                 .delete()
                 .await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error clearing cart: ${e.message}", e)
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

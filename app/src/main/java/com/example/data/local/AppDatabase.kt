@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
         PayoutEntity::class,
         Order::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(StringListConverter::class)

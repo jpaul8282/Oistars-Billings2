@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,12 +34,18 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.VerifiedUser
+import com.example.ui.components.CONTACT_SERVICE_EMAIL
+import com.example.ui.components.ContactServiceDialog
 import com.example.ui.components.DataSafetyPolicyDialog
 import com.example.ui.components.SecurityPolicyDialog
+import com.example.ui.components.copyContactEmailToClipboard
+import com.example.ui.components.launchContactEmailClient
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -119,8 +127,10 @@ fun AccountSettingsScreen(
     var showDataSafetyDialog by remember { mutableStateOf(false) }
     var showHealthDisclaimerDialog by remember { mutableStateOf(false) }
     var showSecurityPolicyDialog by remember { mutableStateOf(false) }
+    var showContactServiceDialog by remember { mutableStateOf(false) }
     var showSaveToast by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     val currencies = listOf("EUR (€)", "USD ($)", "GBP (£)")
 
@@ -587,6 +597,149 @@ fun AccountSettingsScreen(
             }
         }
 
+        // Section: Contact Service & Customer Support
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("contact_service_card"),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OceanBlue),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SupportAgent,
+                            contentDescription = "Contact Service",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Contact Service",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Oistars Webshop Brands Support Desk",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SERVICE EMAIL",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = OceanBlue
+                            )
+                            Text(
+                                text = CONTACT_SERVICE_EMAIL,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("contact_service_email_text")
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { copyContactEmailToClipboard(context) },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("btn_copy_contact_email")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy Contact Email",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { showContactServiceDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OceanBlue,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_open_contact_service")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SupportAgent,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Contact Form", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            launchContactEmailClient(
+                                context = context,
+                                subject = "Oistars Billings Service Request",
+                                body = "Hello Oistars Support,\n\n"
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_email_contact_service")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Email,
+                            contentDescription = null,
+                            tint = OceanBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Direct Email", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
         // Section: Firebase Cloud Sync
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -816,6 +969,15 @@ fun AccountSettingsScreen(
     if (showDataSafetyDialog) {
         DataSafetyPolicyDialog(
             onDismissRequest = { showDataSafetyDialog = false }
+        )
+    }
+
+    // Contact Service Dialog (info@oistarswebshopbrands.com)
+    if (showContactServiceDialog) {
+        ContactServiceDialog(
+            onDismissRequest = { showContactServiceDialog = false },
+            defaultSenderName = billingOwnerName,
+            defaultSenderEmail = billingOwnerEmail
         )
     }
 }

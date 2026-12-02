@@ -20,13 +20,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.History
@@ -36,13 +39,16 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -50,8 +56,10 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -80,6 +88,7 @@ import com.example.data.model.Cart
 import com.example.data.model.CartItem
 import com.example.data.model.Order
 import com.example.data.model.Product
+import com.example.data.service.StripePublishableConfigState
 import com.example.ui.components.Formatters
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
@@ -89,6 +98,7 @@ import com.example.ui.theme.StatusPending
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +111,10 @@ fun StoreCatalogScreen(
     onRemoveFromCart: (productId: String) -> Unit,
     onClearCart: () -> Unit,
     onCheckout: (customerName: String, customerEmail: String, shippingAddress: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
+    isProcessingStripeCheckout: Boolean = false,
+    onPayWithStripe: ((customerName: String, customerEmail: String, shippingAddress: String) -> Unit)? = null
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Catalog, 1: Orders
     var selectedCategory by remember { mutableStateOf("All") }
@@ -309,6 +322,8 @@ fun StoreCatalogScreen(
         if (showCartSheet) {
             CartCheckoutBottomSheet(
                 cart = cart,
+                stripePublishableState = stripePublishableState,
+                isProcessingStripeCheckout = isProcessingStripeCheckout,
                 onDismiss = { showCartSheet = false },
                 onUpdateQuantity = onUpdateQuantity,
                 onRemoveItem = onRemoveFromCart,
@@ -316,6 +331,12 @@ fun StoreCatalogScreen(
                 onCheckout = { name, email, addr ->
                     onCheckout(name, email, addr)
                     showCartSheet = false
+                },
+                onPayWithStripe = onPayWithStripe?.let { stripeHandler ->
+                    { name, email, addr ->
+                        stripeHandler(name, email, addr)
+                        showCartSheet = false
+                    }
                 }
             )
         }
@@ -478,7 +499,10 @@ fun CartCheckoutBottomSheet(
     onUpdateQuantity: (String, Int) -> Unit,
     onRemoveItem: (String) -> Unit,
     onClearCart: () -> Unit,
-    onCheckout: (customerName: String, customerEmail: String, shippingAddress: String) -> Unit
+    onCheckout: (customerName: String, customerEmail: String, shippingAddress: String) -> Unit,
+    stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
+    isProcessingStripeCheckout: Boolean = false,
+    onPayWithStripe: ((customerName: String, customerEmail: String, shippingAddress: String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var customerName by remember { mutableStateOf("Jurgen Paul Westerveld") }
@@ -497,7 +521,9 @@ fun CartCheckoutBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 24.dp)
         ) {
             // Sheet Header
             Row(
@@ -531,13 +557,11 @@ fun CartCheckoutBottomSheet(
                 }
             } else {
                 // Cart Items List
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(cart.items, key = { it.productId }) { item ->
+                    cart.items.forEach { item ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -660,25 +684,204 @@ fun CartCheckoutBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Confirm and Checkout Button
-                Button(
-                    onClick = { onCheckout(customerName, customerEmail, shippingAddress) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusPaid),
+                // Loyalty Points Tracker (10 pts per €1 subtotal)
+                val loyaltyGoalPoints = 500
+                val earnedLoyaltyPoints = (subtotal * 10.0).roundToInt().coerceAtLeast(0)
+                val loyaltyProgress = (earnedLoyaltyPoints.toFloat() / loyaltyGoalPoints.toFloat()).coerceIn(0f, 1f)
+                val pointsToReward = (loyaltyGoalPoints - earnedLoyaltyPoints).coerceAtLeast(0)
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = AccentGold.copy(alpha = 0.12f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("btn_complete_order_checkout")
+                        .testTag("cart_loyalty_points_tracker")
                 ) {
-                    Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        "Complete Order & Generate Invoice (${Formatters.formatCurrency(grandTotal)})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Stars,
+                                    contentDescription = "Loyalty points",
+                                    tint = AccentGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Loyalty Points Earned",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Text(
+                                text = "+$earnedLoyaltyPoints pts",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = OceanBlue
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { loyaltyProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = AccentGold,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "10 pts per €1 subtotal",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (pointsToReward == 0) {
+                                    "$loyaltyGoalPoints+ pts reached • Reward unlocked"
+                                } else {
+                                    "$pointsToReward pts to €5 reward"
+                                },
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Stripe PaymentSheet Readiness Strip
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (stripePublishableState.isPublishableConfigured) {
+                        OceanBlue.copy(alpha = 0.08f)
+                    } else {
+                        StatusPending.copy(alpha = 0.10f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("stripe_checkout_readiness_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = if (stripePublishableState.isPublishableConfigured) OceanBlue else StatusPending,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Stripe PaymentSheet (${stripePublishableState.modeLabel})",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = if (stripePublishableState.isPublishableConfigured) {
+                                        "Key ${stripePublishableState.maskedPublishableKey} • Card, Wallet, iDEAL"
+                                    } else {
+                                        stripePublishableState.statusMessage
+                                    },
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (onPayWithStripe != null) {
+                    Button(
+                        onClick = { onPayWithStripe(customerName, customerEmail, shippingAddress) },
+                        enabled = !isProcessingStripeCheckout,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("btn_pay_with_stripe_cart")
+                    ) {
+                        if (isProcessingStripeCheckout) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Preparing Stripe Sheet...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        } else {
+                            Icon(Icons.Default.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Pay ${Formatters.formatCurrency(grandTotal)} with Stripe",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // Direct / SEPA Order Confirmation Button
+                if (onPayWithStripe != null) {
+                    OutlinedButton(
+                        onClick = { onCheckout(customerName, customerEmail, shippingAddress) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_complete_order_checkout")
+                    ) {
+                        Icon(Icons.Default.FlashOn, contentDescription = null, tint = StatusPaid, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Complete Direct SEPA / Wero Order (${Formatters.formatCurrency(grandTotal)})",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = StatusPaid
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = { onCheckout(customerName, customerEmail, shippingAddress) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusPaid),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("btn_complete_order_checkout")
+                    ) {
+                        Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Complete Order & Generate Invoice (${Formatters.formatCurrency(grandTotal)})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

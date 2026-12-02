@@ -1,5 +1,6 @@
 import { googleAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
+import { getDealsByDayType } from '@/lib/products';
 
 const ai = genkit({
   plugins: [googleAI()],
@@ -23,23 +24,7 @@ const getIngredientsOnSale = ai.defineTool(
     ),
   },
   async ({ dayType }) => {
-    // Mock data: in a real app, query a pricing database.
-    return dayType === 'weekend'
-      ? [
-          { name: 'chicken breast', price: '$2.99/lb' },
-          { name: 'pasta', price: '$0.79' },
-          { name: 'canned tomatoes', price: '$0.99' },
-          { name: 'garlic', price: '$0.50 / head' },
-          { name: 'olive oil', price: '$6.99' },
-        ]
-      : [
-          { name: 'eggs', price: '$3.49 / dozen' },
-          { name: 'spinach', price: '$1.99' },
-          { name: 'parmesan', price: '$4.99' },
-          { name: 'lemons', price: '$0.50 each' },
-          { name: 'rice', price: '$2.49' },
-          { name: 'butter', price: '$3.99' },
-        ];
+    return getDealsByDayType(dayType);
   },
 );
 

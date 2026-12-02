@@ -12,6 +12,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.oistars.billings.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -33,7 +34,7 @@ class FirestoreSyncManager(
 
         val listener = collectionRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.w(TAG, "Error observing Firestore clients: ${error.message}", error)
+                handleFirestoreError(error, OperationType.LIST, "users/$userId/clients")
                 close(error)
                 return@addSnapshotListener
             }
@@ -48,6 +49,7 @@ class FirestoreSyncManager(
     }
 
     suspend fun getClientsFromFirestore(userId: String): Result<List<FirestoreClient>> {
+        val path = "users/$userId/clients"
         return try {
             val snapshot = db.collection("users")
                 .document(userId)
@@ -58,8 +60,10 @@ class FirestoreSyncManager(
                 doc.data?.let { FirestoreClient.fromMap(it, fallbackId = doc.id) }
             }
             Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching clients from Firestore: ${e.message}", e)
+            handleFirestoreError(e, OperationType.LIST, path)
             Result.failure(e)
         }
     }
@@ -115,15 +119,18 @@ class FirestoreSyncManager(
             }
             batch.commit().await()
             Result.success(clients.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing clients to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/$userId/clients")
             Result.failure(e)
         }
     }
 
     suspend fun saveClientToFirestore(userId: String, client: FirestoreClient): Result<Unit> {
+        val docId = client.id.ifBlank { "CLI-${(System.currentTimeMillis() % 100000)}" }
+        val path = "users/$userId/clients/$docId"
         return try {
-            val docId = client.id.ifBlank { "CLI-${(System.currentTimeMillis() % 100000)}" }
             val docRef = db.collection("users")
                 .document(userId)
                 .collection("clients")
@@ -151,8 +158,10 @@ class FirestoreSyncManager(
             )
             docRef.set(data, SetOptions.merge()).await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error saving client to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -162,6 +171,7 @@ class FirestoreSyncManager(
         clientId: String,
         newStatus: com.example.data.model.ClientAccountStatus
     ): Result<Unit> {
+        val path = "users/$userId/clients/$clientId"
         return try {
             db.collection("users")
                 .document(userId)
@@ -170,13 +180,16 @@ class FirestoreSyncManager(
                 .update("accountStatus", newStatus.name)
                 .await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error updating client status in Firestore", e)
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
 
     suspend fun deleteClientFromFirestore(userId: String, clientId: String): Result<Unit> {
+        val path = "users/$userId/clients/$clientId"
         return try {
             db.collection("users")
                 .document(userId)
@@ -185,8 +198,10 @@ class FirestoreSyncManager(
                 .delete()
                 .await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error deleting client from Firestore", e)
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -224,8 +239,10 @@ class FirestoreSyncManager(
             }
             batch.commit().await()
             Result.success(invoices.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing invoices to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/$userId/invoices")
             Result.failure(e)
         }
     }
@@ -256,8 +273,10 @@ class FirestoreSyncManager(
             }
             batch.commit().await()
             Result.success(subscriptions.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing subscriptions to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/$userId/subscriptions")
             Result.failure(e)
         }
     }
@@ -286,8 +305,10 @@ class FirestoreSyncManager(
             }
             batch.commit().await()
             Result.success(payments.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing payments to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/$userId/payments")
             Result.failure(e)
         }
     }
@@ -327,8 +348,10 @@ class FirestoreSyncManager(
             }
             batch.commit().await()
             Result.success(payouts.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing payouts to Firestore", e)
+            handleFirestoreError(e, OperationType.WRITE, "users/$userId/payouts")
             Result.failure(e)
         }
     }
@@ -342,14 +365,16 @@ class FirestoreSyncManager(
         payouts: List<PayoutEntity> = emptyList()
     ): Result<String> {
         return try {
-            syncClientsToCloud(userId, clients, invoices)
-            syncInvoicesToCloud(userId, invoices)
-            syncSubscriptionsToCloud(userId, subscriptions)
-            syncPaymentsToCloud(userId, payments)
+            syncClientsToCloud(userId, clients, invoices).getOrThrow()
+            syncInvoicesToCloud(userId, invoices).getOrThrow()
+            syncSubscriptionsToCloud(userId, subscriptions).getOrThrow()
+            syncPaymentsToCloud(userId, payments).getOrThrow()
             if (payouts.isNotEmpty()) {
-                syncPayoutsToCloud(userId, payouts)
+                syncPayoutsToCloud(userId, payouts).getOrThrow()
             }
             Result.success("Cloud sync complete: ${clients.size} clients, ${invoices.size} invoices, ${subscriptions.size} subscriptions, ${payments.size} payments, ${payouts.size} payouts")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

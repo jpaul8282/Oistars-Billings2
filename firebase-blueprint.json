@@ -2,15 +2,20 @@
   "entities": {
     "User": {
       "title": "User Profile",
-      "description": "User account profile and settings",
+      "description": "User account profile and auth registration metadata",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
         "email": { "type": "string" },
         "displayName": { "type": "string" },
-        "createdAt": { "type": "integer" }
+        "businessName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string" },
+        "registeredVia": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "lastLoginAt": { "type": "integer" }
       },
-      "required": ["uid", "email"]
+      "required": ["uid"]
     },
     "Client": {
       "title": "Client Store",
@@ -135,9 +140,13 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "clientID": { "type": "string" },
         "userId": { "type": "string" },
+        "productIDs": { "type": "array" },
+        "amount": { "type": "number" },
         "totalAmount": { "type": "number" },
         "status": { "type": "string" },
+        "timestamp": { "type": "integer" },
         "createdAt": { "type": "integer" },
         "items": { "type": "array" },
         "invoiceId": { "type": "string" },
@@ -145,13 +154,116 @@
         "customerEmail": { "type": "string" },
         "customerName": { "type": "string" }
       },
-      "required": ["id", "userId", "totalAmount", "status"]
+      "required": ["id", "clientID", "totalAmount", "status"]
+    },
+    "Payout": {
+      "title": "Payout",
+      "description": "Owner settlement payout record (Stripe / ING / SEPA)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "fee": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "destinationBank": { "type": "string" },
+        "destinationIban": { "type": "string" },
+        "destinationBic": { "type": "string" },
+        "payoutSpeed": { "type": "string" },
+        "reference": { "type": "string" },
+        "initiatedAt": { "type": "integer" },
+        "estimatedArrivalAt": { "type": "integer" },
+        "completedAt": { "type": "integer" },
+        "notes": { "type": "string" },
+        "stripePayoutId": { "type": "string" },
+        "stripeBalanceTxId": { "type": "string" },
+        "stripeArrivalDate": { "type": "integer" },
+        "providerRail": { "type": "string" }
+      },
+      "required": ["id", "ownerId", "amount", "currency", "status"]
+    },
+    "SettlementWebhook": {
+      "title": "Settlement Webhook",
+      "description": "Inbound settlement webhook log entry (Stripe / Wero EPI / ING)",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "iban": { "type": "string" },
+        "status": { "type": "string" },
+        "receivedAt": { "type": "integer" }
+      },
+      "required": ["provider", "transactionRef", "amount", "currency", "status"]
+    },
+    "UserSetting": {
+      "title": "User Settings",
+      "description": "Auto-payout rules or SOC containment policy settings document",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedule": { "type": "string" },
+        "minThreshold": { "type": "number" },
+        "reserveFloat": { "type": "number" },
+        "autoContainEnabled": { "type": "boolean" },
+        "autoContainRiskThreshold": { "type": "integer" },
+        "requireHumanApprovalForPayoutFreeze": { "type": "boolean" },
+        "strictWafBlocking": { "type": "boolean" },
+        "updatedAt": { "type": "integer" }
+      }
+    },
+    "SecurityThreat": {
+      "title": "Security Threat Event",
+      "description": "SOC perimeter or API threat event tracked for the user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "breachType": { "type": "string" },
+        "sourceIp": { "type": "string" },
+        "targetEndpoint": { "type": "string" },
+        "firewallRuleMatched": { "type": "string" },
+        "severity": { "type": "string" },
+        "detectedAt": { "type": "integer" },
+        "containmentStatus": { "type": "string" },
+        "aiRiskScore": { "type": "integer" },
+        "aiRiskLevel": { "type": "string" },
+        "aiAttackVector": { "type": "string" },
+        "aiBlastRadius": { "type": "string" },
+        "aiRecommendedAction": { "type": "string" },
+        "aiRationale": { "type": "string" },
+        "requiresHumanApproval": { "type": "boolean" },
+        "approvedBy": { "type": "string" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["id", "title", "severity", "containmentStatus"]
+    },
+    "SecurityAuditLog": {
+      "title": "Security Audit Log",
+      "description": "Immutable SOC action and containment audit log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "threatId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "actor": { "type": "string" },
+        "summary": { "type": "string" },
+        "details": { "type": "string" },
+        "riskScore": { "type": "integer" },
+        "timestamp": { "type": "integer" }
+      },
+      "required": ["id", "threatId", "eventType", "actor", "summary"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "User",
-      "description": "User profile"
+      "description": "Authenticated user profile"
     },
     "/users/{userId}/clients/{clientId}": {
       "schema": "Client",
@@ -175,7 +287,27 @@
     },
     "/users/{userId}/orders/{orderId}": {
       "schema": "Order",
-      "description": "Completed and in-flight orders belonging to user"
+      "description": "Orders belonging to user"
+    },
+    "/users/{userId}/payouts/{payoutId}": {
+      "schema": "Payout",
+      "description": "Owner settlement payouts belonging to user"
+    },
+    "/users/{userId}/settlement_webhooks/{webhookId}": {
+      "schema": "SettlementWebhook",
+      "description": "Settlement webhook logs belonging to user"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": "UserSetting",
+      "description": "Payout rules and security containment settings belonging to user"
+    },
+    "/users/{userId}/security_threats/{threatId}": {
+      "schema": "SecurityThreat",
+      "description": "SOC security threat events belonging to user"
+    },
+    "/users/{userId}/security_audit_logs/{logId}": {
+      "schema": "SecurityAuditLog",
+      "description": "SOC security audit logs belonging to user"
     },
     "/products/{productId}": {
       "schema": "Product",

@@ -116,6 +116,7 @@ enum class PayoutStatus(val label: String) {
 enum class PayoutSpeed(val label: String, val feeEuro: Double, val etaDescription: String) {
     STRIPE_INSTANT("Stripe Instant Payout", 0.0, "Real-time debit/SEPA payout via Stripe Payouts API"),
     STRIPE_STANDARD("Stripe Standard SEPA", 0.0, "1-2 business days via Stripe Treasury"),
+    ING_SEPA_INSTANT("ING Bank Direct SEPA", 0.0, "Direct SEPA Credit Transfer via ING Open Banking API"),
     WERO_INSTANT("Wero Instant Wire", 0.0, "Real-time (< 5s) via European Payments Initiative"),
     INSTANT("Instant SEPA", 0.0, "Within minutes"),
     STANDARD("Standard SEPA", 0.0, "1-2 business days");
@@ -150,6 +151,8 @@ data class PayoutEntity(
     val stripePayoutId: String? = null,
     val stripeBalanceTxId: String? = null,
     val stripeArrivalDate: Long? = null,
+    val stripeDestinationBankId: String? = null,
+    val ingTransactionId: String? = null,
     val providerRail: String = "STRIPE"
 ) {
     val payoutStatus: PayoutStatus
@@ -162,4 +165,9 @@ data class PayoutEntity(
         get() = providerRail.equals("STRIPE", ignoreCase = true) ||
             !stripePayoutId.isNullOrBlank() ||
             payoutSpeed.startsWith("STRIPE_", ignoreCase = true)
+
+    val isIngPayout: Boolean
+        get() = providerRail.equals("ING", ignoreCase = true) ||
+            !ingTransactionId.isNullOrBlank() ||
+            payoutSpeed.startsWith("ING_", ignoreCase = true)
 }

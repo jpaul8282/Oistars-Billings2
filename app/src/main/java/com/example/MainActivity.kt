@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Autorenew
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,8 +49,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,9 +93,13 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
+import com.example.ui.viewmodel.ActiveStripePaymentSession
 import com.example.ui.viewmodel.BillingViewModel
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
+import com.stripe.android.PaymentConfiguration
+import com.stripe.android.paymentsheet.PaymentSheet
+import com.stripe.android.paymentsheet.PaymentSheetResult
 
 enum class NavigationDestination(val title: String, val icon: ImageVector, val tag: String) {
     DASHBOARD("Home", Icons.Default.Dashboard, "nav_dashboard"),
@@ -104,18 +112,98 @@ enum class NavigationDestination(val title: String, val icon: ImageVector, val t
 }
 
 class MainActivity : ComponentActivity() {
+    private var paymentSheet: PaymentSheet? = null
+    private var activeResultHandler: ((PaymentSheetResult) -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        paymentSheet = PaymentSheet.Builder { result ->
+            activeResultHandler?.invoke(result)
+        }.build(this)
+
         enableEdgeToEdge()
         setContent {
             var isDarkTheme by remember { mutableStateOf(false) }
 
             MyApplicationTheme(darkTheme = isDarkTheme) {
-                MainBillingApp(
+                AuthGatedBillingRoot(
                     isDarkTheme = isDarkTheme,
-                    onToggleDarkTheme = { isDarkTheme = it }
+                    onToggleDarkTheme = { isDarkTheme = it },
+                    onPresentStripePaymentSheet = { session, onResult ->
+                        activeResultHandler = onResult
+                        PaymentConfiguration.init(applicationContext, session.publishableKey)
+                        val config = PaymentSheet.Configuration.Builder("Oistars Billings")
+                            .defaultBillingDetails(
+                                PaymentSheet.BillingDetails(
+                                    name = session.customerName,
+                                    email = session.customerEmail.ifBlank { null }
+                                )
+                            )
+                            .allowsDelayedPaymentMethods(true)
+                            .build()
+                        paymentSheet?.presentWithPaymentIntent(
+                            paymentIntentClientSecret = session.clientSecret,
+                            configuration = config
+                        )
+                    }
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun AuthGatedBillingRoot(
+    isDarkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val firebaseAuth = remember { FirebaseAuth.getInstance() }
+    val authManager = remember(context) { FirebaseAuthManager(context, firebaseAuth) }
+    var currentFirebaseUser by remember { mutableStateOf(firebaseAuth.currentUser) }
+
+    DisposableEffect(firebaseAuth) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentFirebaseUser = auth.currentUser
+        }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (firebaseAuth.currentUser == null) {
+            authManager.attemptAutoSignIn(context)
+        }
+    }
+
+    val signedInUser = currentFirebaseUser
+    if (signedInUser == null) {
+        LoginScreen(
+            onLoginSuccess = { _, _ ->
+                currentFirebaseUser = firebaseAuth.currentUser
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        val uid = signedInUser.uid
+        key(uid) {
+            val userViewModel: BillingViewModel = viewModel(key = uid)
+            MainBillingApp(
+                currentUserId = uid,
+                initialUserEmail = signedInUser.email ?: "westerveldjp@gmail.com",
+                initialUserName = signedInUser.displayName ?: "Jurgen Paul Westerveld",
+                isDarkTheme = isDarkTheme,
+                onToggleDarkTheme = onToggleDarkTheme,
+                onSignOut = {
+                    coroutineScope.launch {
+                        authManager.signOut()
+                    }
+                },
+                viewModel = userViewModel,
+                onPresentStripePaymentSheet = onPresentStripePaymentSheet
+            )
         }
     }
 }
@@ -123,28 +211,22 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainBillingApp(
+    currentUserId: String,
+    initialUserEmail: String = "westerveldjp@gmail.com",
+    initialUserName: String = "Jurgen Paul Westerveld",
     isDarkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
-    viewModel: BillingViewModel = viewModel()
+    onSignOut: () -> Unit = {},
+    viewModel: BillingViewModel = viewModel(),
+    onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val firestoreSyncManager = remember { FirestoreSyncManager(context) }
     var syncStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    val firebaseAuth = remember { FirebaseAuth.getInstance() }
-    val currentFirebaseUser = firebaseAuth.currentUser
-
-    var isLoggedIn by remember { mutableStateOf(currentFirebaseUser != null || true) }
-    var userEmail by remember { mutableStateOf(currentFirebaseUser?.email ?: "westerveldjp@gmail.com") }
-    var userName by remember { mutableStateOf(currentFirebaseUser?.displayName ?: "Jurgen Paul Westerveld") }
-
-    LaunchedEffect(currentFirebaseUser) {
-        currentFirebaseUser?.let { u ->
-            userEmail = u.email ?: userEmail
-            userName = u.displayName ?: userName
-        }
-    }
+    var userEmail by remember(currentUserId) { mutableStateOf(initialUserEmail) }
+    var userName by remember(currentUserId) { mutableStateOf(initialUserName) }
 
     var currentDestination by remember { mutableStateOf(NavigationDestination.DASHBOARD) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -161,6 +243,7 @@ fun MainBillingApp(
     val payoutMetrics by viewModel.ownerPayoutMetrics.collectAsStateWithLifecycle()
     val payoutGatewayStatus by viewModel.payoutGatewayStatus.collectAsStateWithLifecycle()
     val stripeBalanceState by viewModel.stripeBalanceState.collectAsStateWithLifecycle()
+    val ingAccountState by viewModel.ingAccountState.collectAsStateWithLifecycle()
     val settlementWebhooks by viewModel.settlementWebhooks.collectAsStateWithLifecycle()
     val autoPayoutRules by viewModel.autoPayoutRules.collectAsStateWithLifecycle()
     val isPayoutSyncing by viewModel.isPayoutSyncing.collectAsStateWithLifecycle()
@@ -176,8 +259,29 @@ fun MainBillingApp(
     val cart by viewModel.userCart.collectAsStateWithLifecycle()
     val orders by viewModel.userOrders.collectAsStateWithLifecycle()
     val realtimeOrderAlert by viewModel.realtimeOrderAlert.collectAsStateWithLifecycle()
+    val stripePublishableState by viewModel.stripePublishableState.collectAsStateWithLifecycle()
+    val isProcessingStripeCheckout by viewModel.isProcessingStripeCheckout.collectAsStateWithLifecycle()
+    val activeStripePaymentSession by viewModel.activeStripePaymentSession.collectAsStateWithLifecycle()
 
     var showSecurityCenter by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeStripePaymentSession?.clientSecret) {
+        val session = activeStripePaymentSession ?: return@LaunchedEffect
+        val launcher = onPresentStripePaymentSheet
+        if (launcher == null) {
+            viewModel.handleStripePaymentFailed("PaymentSheet launcher is unavailable in this host.")
+            return@LaunchedEffect
+        }
+        launcher(session) { result ->
+            when (result) {
+                is PaymentSheetResult.Completed -> viewModel.handleStripePaymentCompleted(session)
+                is PaymentSheetResult.Canceled -> viewModel.handleStripePaymentCanceled()
+                is PaymentSheetResult.Failed -> viewModel.handleStripePaymentFailed(
+                    result.error.localizedMessage ?: "Payment confirmation failed"
+                )
+            }
+        }
+    }
 
     if (currentDestination != NavigationDestination.DASHBOARD && !showSecurityCenter) {
         BackHandler {
@@ -199,17 +303,6 @@ fun MainBillingApp(
         }
     }
 
-    if (!isLoggedIn) {
-        LoginScreen(
-            onLoginSuccess = { email, name ->
-                userEmail = email
-                userName = name
-                isLoggedIn = true
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-        return
-    }
 
     if (showSecurityCenter) {
         SecurityOperationsScreen(
@@ -239,31 +332,32 @@ fun MainBillingApp(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(NavyDark),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalance,
-                                contentDescription = null,
-                                tint = AccentGold,
-                                modifier = Modifier.size(18.dp)
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(OceanBlue),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountBalance,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Oistars Billings",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Oistars Billings",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                    }
-                },
+                    },
                 actions = {
                     // Security Operations & Threat Defense Shortcut
                     IconButton(
@@ -321,7 +415,7 @@ fun MainBillingApp(
                             .padding(end = 12.dp)
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(OceanBlue.copy(alpha = 0.2f))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
                             .clickable { currentDestination = NavigationDestination.SETTINGS },
                         contentAlignment = Alignment.Center
                     ) {
@@ -329,7 +423,7 @@ fun MainBillingApp(
                             text = userName.take(2).uppercase(),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OceanBlue
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 },
@@ -338,54 +432,65 @@ fun MainBillingApp(
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            )
+            }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp,
-                modifier = Modifier.testTag("bottom_navigation_bar")
-            ) {
-                NavigationDestination.entries.forEach { destination ->
-                    val selected = currentDestination == destination
+            Column {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.testTag("bottom_navigation_bar")
+                ) {
+                    NavigationDestination.entries.forEach { destination ->
+                        val selected = currentDestination == destination
 
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { currentDestination = destination },
-                        icon = {
-                            if (destination == NavigationDestination.INVOICES && overdueCount > 0) {
-                                BadgedBox(badge = {
-                                    Badge(containerColor = StatusOverdue) {
-                                        Text("$overdueCount", fontSize = 10.sp, color = Color.White)
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentDestination = destination },
+                            icon = {
+                                if (destination == NavigationDestination.INVOICES && overdueCount > 0) {
+                                    BadgedBox(badge = {
+                                        Badge(containerColor = StatusOverdue) {
+                                            Text("$overdueCount", fontSize = 10.sp, color = Color.White)
+                                        }
+                                    }) {
+                                        Icon(destination.icon, contentDescription = destination.title)
                                     }
-                                }) {
+                                } else if (destination == NavigationDestination.STORE && cart.itemCount > 0) {
+                                    BadgedBox(badge = {
+                                        Badge(containerColor = OceanBlue) {
+                                            Text("${cart.itemCount}", fontSize = 10.sp, color = Color.White)
+                                        }
+                                    }) {
+                                        Icon(destination.icon, contentDescription = destination.title)
+                                    }
+                                } else {
                                     Icon(destination.icon, contentDescription = destination.title)
                                 }
-                            } else if (destination == NavigationDestination.STORE && cart.itemCount > 0) {
-                                BadgedBox(badge = {
-                                    Badge(containerColor = OceanBlue) {
-                                        Text("${cart.itemCount}", fontSize = 10.sp, color = Color.White)
-                                    }
-                                }) {
-                                    Icon(destination.icon, contentDescription = destination.title)
-                                }
-                            } else {
-                                Icon(destination.icon, contentDescription = destination.title)
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = destination.title,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = OceanBlue,
-                            selectedTextColor = OceanBlue,
-                            indicatorColor = OceanBlue.copy(alpha = 0.12f)
-                        ),
-                        modifier = Modifier.testTag(destination.tag)
-                    )
+                            },
+                            label = {
+                                Text(
+                                    text = destination.title,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = OceanBlue,
+                                selectedTextColor = OceanBlue,
+                                indicatorColor = OceanBlue.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier.testTag(destination.tag)
+                        )
+                    }
                 }
             }
         }
@@ -429,7 +534,9 @@ fun MainBillingApp(
                                 status = status,
                                 currency = currency
                             )
-                        }
+                        },
+                        stripePublishableState = stripePublishableState,
+                        onPayInvoiceWithStripe = { viewModel.startInvoiceStripePayment(it) }
                     )
                 }
 
@@ -458,7 +565,9 @@ fun MainBillingApp(
                                 status = status,
                                 currency = currency
                             )
-                        }
+                        },
+                        stripePublishableState = stripePublishableState,
+                        onPayWithStripe = { viewModel.startInvoiceStripePayment(it) }
                     )
                 }
 
@@ -472,7 +581,12 @@ fun MainBillingApp(
                         onRemoveFromCart = { viewModel.removeFromCart(it) },
                         onClearCart = { viewModel.clearCart() },
                         onCheckout = { name, email, addr -> viewModel.checkoutOrder(name, email, addr) },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        stripePublishableState = stripePublishableState,
+                        isProcessingStripeCheckout = isProcessingStripeCheckout,
+                        onPayWithStripe = { name, email, addr ->
+                            viewModel.startCartStripePayment(name, email, addr)
+                        }
                     )
                 }
 
@@ -509,7 +623,7 @@ fun MainBillingApp(
                         when (clientSubTab) {
                             0 -> {
                                 FirestoreClientsScreen(
-                                    userId = firebaseAuth.currentUser?.uid ?: "jurgen-westerveld",
+                                    userId = currentUserId,
                                     firestoreSyncManager = firestoreSyncManager,
                                     fallbackClients = clients,
                                     fallbackInvoices = invoices,
@@ -529,7 +643,7 @@ fun MainBillingApp(
                             }
                             1 -> {
                                 ClientDashboardScreen(
-                                    userId = firebaseAuth.currentUser?.uid ?: "jurgen-westerveld",
+                                    userId = currentUserId,
                                     billingOwnerName = userName,
                                     firestoreSyncManager = firestoreSyncManager,
                                     localClients = clients,
@@ -572,6 +686,7 @@ fun MainBillingApp(
                         invoices = invoices,
                         gatewayStatus = payoutGatewayStatus,
                         stripeBalanceState = stripeBalanceState,
+                        ingAccountState = ingAccountState,
                         settlementWebhooks = settlementWebhooks,
                         autoPayoutRules = autoPayoutRules,
                         isPayoutSyncing = isPayoutSyncing,
@@ -592,9 +707,8 @@ fun MainBillingApp(
                         onDeletePayout = { viewModel.deletePayout(it) },
                         onSyncPayouts = {
                             coroutineScope.launch {
-                                val uid = firebaseAuth.currentUser?.uid ?: "jurgen-westerveld"
                                 syncStatusMessage = "Syncing owner payouts with Firestore..."
-                                val res = firestoreSyncManager.syncPayoutsToCloud(uid, payouts)
+                                val res = firestoreSyncManager.syncPayoutsToCloud(currentUserId, payouts)
                                 res.onSuccess {
                                     syncStatusMessage = "Synced $it payout records to Firestore!"
                                     snackbarHostState.showSnackbar("Synced owner payouts to Cloud Firestore!")
@@ -637,18 +751,16 @@ fun MainBillingApp(
                         isDarkTheme = isDarkTheme,
                         onToggleDarkTheme = onToggleDarkTheme,
                         onLogout = {
-                            firebaseAuth.signOut()
-                            isLoggedIn = false
+                            onSignOut()
                         },
                         onNavigateToPayouts = { currentDestination = NavigationDestination.PAYOUTS },
                         onNavigateToSecurityCenter = { showSecurityCenter = true },
                         pendingSecurityAlertsCount = activeSecurityAlerts,
                         onSyncToCloud = {
                             coroutineScope.launch {
-                                val uid = firebaseAuth.currentUser?.uid ?: "jurgen-westerveld"
                                 syncStatusMessage = "Syncing local records with Firestore..."
                                 val payments = viewModel.allPayments.value
-                                val result = firestoreSyncManager.syncAllToCloud(uid, clients, invoices, subscriptions, payments, payouts)
+                                val result = firestoreSyncManager.syncAllToCloud(currentUserId, clients, invoices, subscriptions, payments, payouts)
                                 result.onSuccess {
                                     syncStatusMessage = "Synced ${clients.size} stores, ${invoices.size} invoices, ${subscriptions.size} retainers & ${payouts.size} payouts to Firestore!"
                                     snackbarHostState.showSnackbar("Synced to Firestore successfully!")

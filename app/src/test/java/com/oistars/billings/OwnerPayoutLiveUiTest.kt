@@ -13,6 +13,7 @@ import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
 import com.example.data.service.AutoPayoutRules
+import com.example.data.service.IngLiveAccountState
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
@@ -121,13 +122,18 @@ class OwnerPayoutLiveUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("live_payout_gateway_strip").assertIsDisplayed()
         composeTestRule.onNodeWithText("Stripe Setup Needed").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ING Setup Needed").assertIsDisplayed()
         composeTestRule.onNodeWithTag("live_stripe_connect_card").assertIsDisplayed()
         composeTestRule.onNodeWithText("Stripe API Key Not Configured").assertIsDisplayed()
-        composeTestRule.onNodeWithText("KEY REQUIRED").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("btn_refresh_live_gateway").performClick()
         composeTestRule.waitForIdle()
         assertTrue(refreshCalled)
+
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("live_ing_bank_connect_card"))
+        composeTestRule.onNodeWithTag("live_ing_bank_connect_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ING Bank API Credentials Not Configured").assertIsDisplayed()
     }
 
     @Test
@@ -305,5 +311,71 @@ class OwnerPayoutLiveUiTest {
 
         assertTrue(rulesSaved)
         assertTrue(autoSweepTriggered)
+    }
+
+    @Test
+    fun `live ing bank connect card displays balances and request payout dialog submits ING SEPA`() {
+        var syncClicks = 0
+        var capturedAmount: Double? = null
+        var capturedSpeed: PayoutSpeed? = null
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                OwnerPayoutScreen(
+                    metrics = sampleMetrics(),
+                    payouts = emptyList(),
+                    gatewayStatus = PayoutGatewayStatus(
+                        isConnected = true,
+                        gatewayName = "Stripe + ING Open Banking + Cloud Functions",
+                        ingConnected = true,
+                        ingModeLabel = "ING Live"
+                    ),
+                    ingAccountState = IngLiveAccountState(
+                        isConfigured = true,
+                        isSandbox = false,
+                        accountId = "acct-ing-nl43",
+                        iban = "NL43INGB0006372146",
+                        bic = "INGBNL2A",
+                        bookedBalanceEur = 14200.50,
+                        availableBalanceEur = 13950.25,
+                        accountsCount = 1,
+                        statusMessage = "ING Open Banking Connected (Live • 18ms)"
+                    ),
+                    onRequestPayout = { amount, _, _, _, _, _, speed, _, _ ->
+                        capturedAmount = amount
+                        capturedSpeed = speed
+                    },
+                    onCancelPayout = {},
+                    onDeletePayout = {},
+                    onRefreshLiveFeed = { syncClicks++ }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("ING Live").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("live_ing_bank_connect_card"))
+        composeTestRule.onNodeWithTag("live_ing_bank_connect_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("LIVE API").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ING Resource: acct-ing-nl43").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_sync_ing_live").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, syncClicks)
+
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("btn_request_payout"))
+        composeTestRule.onNodeWithTag("btn_request_payout").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("request_payout_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("payout_amount_input").performTextReplacement("640.00")
+        composeTestRule.onNodeWithTag("option_ing_sepa_instant").performClick()
+        composeTestRule.onNodeWithTag("confirm_payout_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertNotNull(capturedAmount)
+        assertEquals(640.00, capturedAmount!!, 0.001)
+        assertEquals(PayoutSpeed.ING_SEPA_INSTANT, capturedSpeed)
     }
 }

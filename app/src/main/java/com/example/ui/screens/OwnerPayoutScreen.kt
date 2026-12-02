@@ -94,6 +94,7 @@ import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
 import com.example.data.model.Order
 import com.example.data.service.AutoPayoutRules
+import com.example.data.service.IngLiveAccountState
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
@@ -117,6 +118,7 @@ fun OwnerPayoutScreen(
     invoices: List<InvoiceEntity> = emptyList(),
     gatewayStatus: PayoutGatewayStatus = PayoutGatewayStatus(),
     stripeBalanceState: StripeLiveBalanceState = StripeLiveBalanceState(),
+    ingAccountState: IngLiveAccountState = IngLiveAccountState(),
     settlementWebhooks: List<SettlementWebhookEvent> = emptyList(),
     autoPayoutRules: AutoPayoutRules = AutoPayoutRules(),
     isPayoutSyncing: Boolean = false,
@@ -197,6 +199,15 @@ fun OwnerPayoutScreen(
                 stripeState = stripeBalanceState,
                 isSyncing = isPayoutSyncing,
                 onRefreshStripe = onRefreshLiveFeed
+            )
+        }
+
+        // Live ING Bank Open Banking Card
+        item {
+            LiveIngBankConnectCard(
+                ingState = ingAccountState,
+                isSyncing = isPayoutSyncing,
+                onRefreshIng = onRefreshLiveFeed
             )
         }
 
@@ -852,6 +863,8 @@ fun OwnerPayoutScreen(
             beneficiaryBic = "INGBNL2A",
             stripeConfigured = stripeBalanceState.isConfigured,
             stripeAvailableBalanceEur = stripeBalanceState.availableBalanceEur,
+            ingConfigured = ingAccountState.isConfigured,
+            ingAvailableBalanceEur = ingAccountState.availableBalanceEur,
             onDismiss = { showRequestDialog = false },
             onConfirm = { amount, speed, reference, notes ->
                 onRequestPayout(
@@ -932,13 +945,14 @@ fun PayoutListItemCard(
                 Box(contentAlignment = Alignment.Center) {
                     val isFast = payout.payoutSpeed == PayoutSpeed.WERO_INSTANT.name ||
                         payout.payoutSpeed == PayoutSpeed.INSTANT.name ||
-                        payout.payoutSpeed == PayoutSpeed.STRIPE_INSTANT.name
+                        payout.payoutSpeed == PayoutSpeed.STRIPE_INSTANT.name ||
+                        payout.payoutSpeed == PayoutSpeed.ING_SEPA_INSTANT.name
                     Icon(
                         imageVector = if (payout.isStripePayout) Icons.Default.CreditCard else if (isFast) Icons.Default.Bolt else Icons.Default.AccountBalance,
                         contentDescription = null,
                         tint = when {
                             payout.isStripePayout -> OceanBlue
-                            payout.payoutSpeed == PayoutSpeed.WERO_INSTANT.name -> AccentGold
+                            payout.isIngPayout || payout.payoutSpeed == PayoutSpeed.WERO_INSTANT.name -> AccentGold
                             else -> statusColor
                         },
                         modifier = Modifier.size(20.dp)
@@ -972,6 +986,20 @@ fun PayoutListItemCard(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
+                    } else if (payout.isIngPayout) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = AccentGold.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = "ING BANK",
+                                color = AccentGold,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
                     } else if (payout.payoutSpeed == PayoutSpeed.WERO_INSTANT.name) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
@@ -992,10 +1020,13 @@ fun PayoutListItemCard(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
-                    text = if (!payout.stripePayoutId.isNullOrBlank()) {
-                        "${payout.stripePayoutId} • ${payout.destinationBank} •••• ${payout.destinationIban.takeLast(4)}"
-                    } else {
-                        "${payout.destinationBank} • •••• ${payout.destinationIban.takeLast(4)}"
+                    text = when {
+                        !payout.stripePayoutId.isNullOrBlank() ->
+                            "${payout.stripePayoutId} • ${payout.destinationBank} •••• ${payout.destinationIban.takeLast(4)}"
+                        !payout.ingTransactionId.isNullOrBlank() ->
+                            "${payout.ingTransactionId} • ${payout.destinationBank} •••• ${payout.destinationIban.takeLast(4)}"
+                        else ->
+                            "${payout.destinationBank} • •••• ${payout.destinationIban.takeLast(4)}"
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1050,24 +1081,36 @@ fun RequestPayoutDialog(
     beneficiaryBic: String,
     stripeConfigured: Boolean = false,
     stripeAvailableBalanceEur: Double = 0.0,
+    ingConfigured: Boolean = false,
+    ingAvailableBalanceEur: Double = 0.0,
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, speed: PayoutSpeed, reference: String, notes: String) -> Unit
 ) {
     var amountInput by remember { mutableStateOf(if (availableBalance > 0) "%.2f".format(Locale.US, availableBalance) else "500.00") }
     var selectedSpeed by remember {
-        mutableStateOf(if (stripeConfigured) PayoutSpeed.STRIPE_INSTANT else PayoutSpeed.WERO_INSTANT)
+        mutableStateOf(
+            when {
+                stripeConfigured -> PayoutSpeed.STRIPE_INSTANT
+                ingConfigured -> PayoutSpeed.ING_SEPA_INSTANT
+                else -> PayoutSpeed.WERO_INSTANT
+            }
+        )
     }
     var referenceText by remember { mutableStateOf("Owner Draw - Oistars International") }
     var notesText by remember { mutableStateOf("") }
 
     val enteredAmount = amountInput.toDoubleOrNull() ?: 0.0
     val isStripeSpeed = selectedSpeed == PayoutSpeed.STRIPE_INSTANT || selectedSpeed == PayoutSpeed.STRIPE_STANDARD
-    val maxWithdrawable = if (isStripeSpeed && stripeConfigured && stripeAvailableBalanceEur > 0.0) {
-        stripeAvailableBalanceEur
-    } else {
-        availableBalance
+    val isIngSpeed = selectedSpeed == PayoutSpeed.ING_SEPA_INSTANT
+    val maxWithdrawable = when {
+        isStripeSpeed && stripeConfigured && stripeAvailableBalanceEur > 0.0 -> stripeAvailableBalanceEur
+        isIngSpeed && ingConfigured && ingAvailableBalanceEur > 0.0 -> ingAvailableBalanceEur
+        else -> availableBalance
     }
-    val isAmountValid = enteredAmount > 0 && enteredAmount <= (maxWithdrawable + 0.01) && (!isStripeSpeed || stripeConfigured)
+    val isAmountValid = enteredAmount > 0 &&
+        enteredAmount <= (maxWithdrawable + 0.01) &&
+        (!isStripeSpeed || stripeConfigured) &&
+        (!isIngSpeed || ingConfigured)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1114,7 +1157,11 @@ fun RequestPayoutDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isStripeSpeed && stripeConfigured) "Stripe Balance:" else "Available to Withdraw:",
+                            text = when {
+                                isStripeSpeed && stripeConfigured -> "Stripe Balance:"
+                                isIngSpeed && ingConfigured -> "ING Account Balance:"
+                                else -> "Available to Withdraw:"
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1161,6 +1208,8 @@ fun RequestPayoutDialog(
                     supportingText = {
                         if (isStripeSpeed && !stripeConfigured) {
                             Text("Add STRIPE_SECRET_KEY in AI Studio Secrets for Stripe payouts", color = StatusPending)
+                        } else if (isIngSpeed && !ingConfigured) {
+                            Text("Add ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets for ING transfers", color = StatusPending)
                         } else if (enteredAmount > maxWithdrawable) {
                             Text("Amount exceeds available balance", color = StatusOverdue)
                         } else if (enteredAmount <= 0 && amountInput.isNotBlank()) {
@@ -1263,6 +1312,58 @@ fun RequestPayoutDialog(
                                 Column {
                                     Text("Stripe Standard SEPA", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("POST /v1/payouts (method=standard • 1-2 days)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text("€0.00", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusPaid)
+                        }
+                    }
+
+                    // ING Bank Direct SEPA Option
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("option_ing_sepa_instant")
+                            .clickable { selectedSpeed = PayoutSpeed.ING_SEPA_INSTANT },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selectedSpeed == PayoutSpeed.ING_SEPA_INSTANT) AccentGold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        ),
+                        border = if (selectedSpeed == PayoutSpeed.ING_SEPA_INSTANT) androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = AccentGold
+                        ) else null
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.AccountBalance, contentDescription = null, tint = AccentGold, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("ING Bank Direct SEPA", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Surface(
+                                            color = if (ingConfigured) StatusPaid.copy(alpha = 0.18f) else StatusPending.copy(alpha = 0.18f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = if (ingConfigured) "ING API" else "KEY NEEDED",
+                                                color = if (ingConfigured) StatusPaid else StatusPending,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    Text("POST /payment-initiation/sepa-credit-transfers", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text("€0.00", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusPaid)
@@ -1417,6 +1518,7 @@ fun RequestPayoutDialog(
                 Text(
                     text = when (selectedSpeed) {
                         PayoutSpeed.STRIPE_INSTANT, PayoutSpeed.STRIPE_STANDARD -> "Transfer via Stripe"
+                        PayoutSpeed.ING_SEPA_INSTANT -> "Transfer via ING"
                         PayoutSpeed.WERO_INSTANT -> "Transfer via Wero"
                         else -> "Confirm Transfer"
                     },
@@ -1565,6 +1667,12 @@ fun PayoutDetailDialog(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Stripe Balance Tx:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(payout.stripeBalanceTxId, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (!payout.ingTransactionId.isNullOrBlank()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("ING Payment ID:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(payout.ingTransactionId, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentGold)
                             }
                         }
                     }

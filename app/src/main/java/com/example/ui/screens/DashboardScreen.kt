@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +78,7 @@ import com.example.data.local.InvoiceEntity
 import com.example.data.local.SubscriptionEntity
 import com.example.data.model.InvoiceItem
 import com.example.data.model.Order
+import com.example.data.service.StripePublishableConfigState
 import com.example.ui.components.Formatters
 import com.example.ui.components.MetricStatCard
 import com.example.ui.components.MonthlyRevenueTrendChart
@@ -125,7 +127,9 @@ fun DashboardScreen(
         status: String,
         currency: String
     ) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
+    onPayInvoiceWithStripe: ((InvoiceEntity) -> Unit)? = null
 ) {
     var showQuickCreateDialog by remember { mutableStateOf(false) }
     var showCreateInvoiceSheet by remember { mutableStateOf(false) }
@@ -150,9 +154,10 @@ fun DashboardScreen(
                     .testTag("dashboard_hero_card"),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary
+                    containerColor = NavyDark
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -167,7 +172,7 @@ fun DashboardScreen(
                         Column {
                             Text(
                                 text = "OISTARS BILLINGS PLATFORM",
-                                color = AccentGold,
+                                color = Color(0xFFFF8F47),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 1.2.sp
@@ -231,8 +236,8 @@ fun DashboardScreen(
                         Button(
                             onClick = { showQuickCreateDialog = true },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentGold,
-                                contentColor = Color.Black
+                                containerColor = OceanBlue,
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("dashboard_new_invoice_btn")
@@ -256,7 +261,8 @@ fun DashboardScreen(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -307,7 +313,7 @@ fun DashboardScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Bolt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Bolt, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(12.dp))
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = "WERO INSTANT",
@@ -436,7 +442,7 @@ fun DashboardScreen(
                                     .weight(1.1f)
                                     .testTag("btn_dashboard_manage_payouts")
                             ) {
-                                Icon(Icons.Default.Bolt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Withdraw via Wero", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
@@ -466,7 +472,9 @@ fun DashboardScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
@@ -909,8 +917,8 @@ fun DashboardScreen(
                     fontSize = 14.sp
                 )
             },
-            containerColor = AccentGold,
-            contentColor = Color.Black,
+            containerColor = OceanBlue,
+            contentColor = Color.White,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -967,6 +975,13 @@ fun DashboardScreen(
             onDelete = {
                 onDeleteInvoice(it)
                 selectedInvoiceForDetail = null
+            },
+            stripePublishableState = stripePublishableState,
+            onPayWithStripe = onPayInvoiceWithStripe?.let { payHandler ->
+                { invoice ->
+                    payHandler(invoice)
+                    selectedInvoiceForDetail = null
+                }
             }
         )
     }

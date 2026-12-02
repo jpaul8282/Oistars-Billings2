@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.Order
-import com.example.ui.theme.AccentGold
+import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusPaid
 import java.text.SimpleDateFormat
@@ -304,7 +304,7 @@ fun RevenueChart(
                         text = "€%,.2f".format(Locale.GERMANY, avgOrderVal),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = AccentGold
+                        color = NavyLight
                     )
                 }
             }
@@ -435,10 +435,10 @@ fun RevenueChart(
                                             modifier = Modifier
                                                 .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(AccentGold)
+                                                .background(NavyLight)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(text = "Direct Invoices", fontSize = 10.sp, color = AccentGold, fontWeight = FontWeight.SemiBold)
+                                        Text(text = "Direct Invoices", fontSize = 10.sp, color = NavyLight, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text(
                                         text = "€%,.2f".format(Locale.GERMANY, activePoint.billedRevenue),
@@ -456,7 +456,7 @@ fun RevenueChart(
 
             // --- Interactive Native Compose Canvas Line & Area Chart ---
             val orderColor = OceanBlue
-            val billedColor = AccentGold
+            val billedColor = NavyLight
             val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
             val textColor = MaterialTheme.colorScheme.onSurfaceVariant
 

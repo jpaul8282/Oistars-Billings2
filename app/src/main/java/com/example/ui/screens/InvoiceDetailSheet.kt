@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Payment
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.InvoiceStatus
 import com.example.data.service.InvoiceCommunicationTone
+import com.example.data.service.StripePublishableConfigState
 import com.example.ui.components.AiCommunicationGeneratorDialog
 import com.example.ui.components.ExportPdfDialog
 import com.example.ui.components.Formatters
@@ -78,7 +80,9 @@ fun InvoiceDetailSheet(
     onDismiss: () -> Unit,
     onMarkAsPaid: (InvoiceEntity) -> Unit,
     onRecordPayment: (InvoiceEntity, Double, String, String, String) -> Unit,
-    onDelete: (InvoiceEntity) -> Unit
+    onDelete: (InvoiceEntity) -> Unit,
+    stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
+    onPayWithStripe: ((InvoiceEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showPaymentDialog by remember { mutableStateOf(false) }
@@ -383,6 +387,25 @@ fun InvoiceDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (invoice.balanceDue > 0.0) {
+                    if (onPayWithStripe != null) {
+                        Button(
+                            onClick = { onPayWithStripe(invoice) },
+                            colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_pay_invoice_stripe")
+                        ) {
+                            Icon(Icons.Default.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Pay ${Formatters.formatCurrency(invoice.balanceDue, invoice.currency)} via Stripe (${stripePublishableState.modeLabel})",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

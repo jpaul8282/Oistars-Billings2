@@ -35,6 +35,7 @@ import com.example.data.repository.CommerceRepository
 import com.example.data.repository.OrderRepository
 import com.example.data.service.AiBillingCommunicationService
 import com.example.data.service.AutoPayoutRules
+import com.example.data.service.IngLiveAccountState
 import com.example.data.service.InvoiceCommunicationRequest
 import com.example.data.service.InvoiceCommunicationResult
 import com.example.data.service.InvoiceCommunicationTone
@@ -43,7 +44,9 @@ import com.example.data.service.PayoutLiveService
 import com.example.data.service.SecurityDefenseService
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
+import com.example.data.service.StripePublishableConfigState
 import com.google.firebase.auth.FirebaseAuth
+import com.stripe.android.PaymentConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +93,32 @@ data class OwnerPayoutMetrics(
     val clearanceRatePercent: Int = 100
 )
 
+sealed interface StripePaymentTarget {
+    data class CartOrder(
+        val customerName: String,
+        val customerEmail: String,
+        val shippingAddress: String,
+        val amountEur: Double
+    ) : StripePaymentTarget
+
+    data class InvoicePayment(
+        val invoice: InvoiceEntity,
+        val amountDue: Double
+    ) : StripePaymentTarget
+}
+
+data class ActiveStripePaymentSession(
+    val paymentIntentId: String,
+    val clientSecret: String,
+    val publishableKey: String,
+    val customerName: String,
+    val customerEmail: String,
+    val amount: Double,
+    val currency: String,
+    val isLiveMode: Boolean,
+    val target: StripePaymentTarget
+)
+
 class BillingViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application, viewModelScope)
     private val repository = BillingRepository(database)
@@ -99,8 +128,11 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     private val payoutLiveService = PayoutLiveService(application)
     private val securityDefenseService = SecurityDefenseService(application)
 
+    private fun authenticatedUidOrNull(): String? =
+        FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
+
     private fun activeUserId(): String =
-        FirebaseAuth.getInstance().currentUser?.uid ?: "jurgen-westerveld"
+        authenticatedUidOrNull() ?: "jurgen-westerveld"
 
     private val _isGeneratingAiCommunication = MutableStateFlow(false)
     val isGeneratingAiCommunication: StateFlow<Boolean> = _isGeneratingAiCommunication.asStateFlow()
@@ -108,9 +140,17 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     private val _lastGeneratedAiCommunication = MutableStateFlow<InvoiceCommunicationResult?>(null)
     val lastGeneratedAiCommunication: StateFlow<InvoiceCommunicationResult?> = _lastGeneratedAiCommunication.asStateFlow()
 
-    // Live Payout Gateway, Stripe Connect & Settlement Streams
+    // Live Payout Gateway, Stripe Connect, ING Open Banking & Settlement Streams
     val payoutGatewayStatus: StateFlow<PayoutGatewayStatus> = payoutLiveService.gatewayStatus
     val stripeBalanceState: StateFlow<StripeLiveBalanceState> = payoutLiveService.stripeBalanceState
+    val stripePublishableState: StateFlow<StripePublishableConfigState> = payoutLiveService.stripePublishableState
+    val ingAccountState: StateFlow<IngLiveAccountState> = payoutLiveService.ingAccountState
+
+    private val _activeStripePaymentSession = MutableStateFlow<ActiveStripePaymentSession?>(null)
+    val activeStripePaymentSession: StateFlow<ActiveStripePaymentSession?> = _activeStripePaymentSession.asStateFlow()
+
+    private val _isProcessingStripeCheckout = MutableStateFlow(false)
+    val isProcessingStripeCheckout: StateFlow<Boolean> = _isProcessingStripeCheckout.asStateFlow()
 
     private val _settlementWebhooks = MutableStateFlow<List<SettlementWebhookEvent>>(emptyList())
     val settlementWebhooks: StateFlow<List<SettlementWebhookEvent>> = _settlementWebhooks.asStateFlow()
@@ -167,7 +207,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     val allProducts: StateFlow<List<Product>> = commerceRepository.observeProducts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Product.defaultCatalog())
 
-    private val _userCart = MutableStateFlow(Cart(userId = "jurgen-westerveld"))
+    private val _userCart = MutableStateFlow(Cart(userId = authenticatedUidOrNull() ?: ""))
     val userCart: StateFlow<Cart> = _userCart.asStateFlow()
 
     val userOrders: StateFlow<List<Order>> = orderRepository.allOrders
@@ -183,75 +223,82 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateOrderStatus(orderId: String, newStatus: String) {
         viewModelScope.launch {
-            orderRepository.updateOrderStatus(orderId, newStatus, _userCart.value.userId)
+            val uid = authenticatedUidOrNull() ?: _userCart.value.userId
+            orderRepository.updateOrderStatus(orderId, newStatus, uid)
             _userFeedbackMessage.value = "Order #$orderId status updated to $newStatus"
         }
     }
 
     init {
-        val uid = activeUserId()
-        viewModelScope.launch {
-            commerceRepository.seedDefaultProductsIfEmpty()
-            orderRepository.syncOrdersFromFirestore(uid)
-            payoutLiveService.seedInitialWebhooksIfEmpty(uid)
-            val stripeResult = payoutLiveService.fetchLiveStripeBalanceAndPayouts(uid)
-            stripeResult.getOrNull()?.forEach { stripePayout ->
-                repository.savePayout(stripePayout)
-            }
-            payoutLiveService.probeGatewayHealth(uid)
-            securityDefenseService.seedBaselineIfNeeded(uid)
+        payoutLiveService.configuredPublishableKey()?.let { pubKey ->
+            runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
         }
-        viewModelScope.launch {
-            orderRepository.listenForRealtimeOrderEvents(uid).collect { event ->
-                if (event.changeDescription != null) {
-                    _realtimeOrderAlert.value = event.changeDescription
-                    _userFeedbackMessage.value = "⚡ ${event.changeDescription}"
+        val uid = authenticatedUidOrNull()
+        if (uid != null) {
+            viewModelScope.launch {
+                commerceRepository.seedDefaultProductsIfEmpty()
+                orderRepository.syncOrdersFromFirestore(uid)
+                payoutLiveService.seedInitialWebhooksIfEmpty(uid)
+                val stripeResult = payoutLiveService.fetchLiveStripeBalanceAndPayouts(uid)
+                stripeResult.getOrNull()?.forEach { stripePayout ->
+                    repository.savePayout(stripePayout)
+                }
+                payoutLiveService.fetchLiveIngAccountBalance(uid)
+                payoutLiveService.probeGatewayHealth(uid)
+                securityDefenseService.seedBaselineIfNeeded(uid)
+            }
+            viewModelScope.launch {
+                orderRepository.listenForRealtimeOrderEvents(uid).collect { event ->
+                    if (event.changeDescription != null) {
+                        _realtimeOrderAlert.value = event.changeDescription
+                        _userFeedbackMessage.value = "⚡ ${event.changeDescription}"
+                    }
                 }
             }
-        }
-        viewModelScope.launch {
-            commerceRepository.observeUserCart(uid).collect { cart ->
-                _userCart.value = cart
-            }
-        }
-        // Live Payouts Firestore sync -> upsert into Room
-        viewModelScope.launch {
-            payoutLiveService.observeLivePayouts(uid).collect { cloudPayouts ->
-                cloudPayouts.forEach { payout ->
-                    repository.savePayout(payout)
+            viewModelScope.launch {
+                commerceRepository.observeUserCart(uid).collect { cart ->
+                    _userCart.value = cart
                 }
             }
-        }
-        viewModelScope.launch {
-            payoutLiveService.observeSettlementWebhooks(uid).collect { hooks ->
-                if (hooks.isNotEmpty()) {
-                    _settlementWebhooks.value = hooks
+            // Live Payouts Firestore sync -> upsert into Room
+            viewModelScope.launch {
+                payoutLiveService.observeLivePayouts(uid).collect { cloudPayouts ->
+                    cloudPayouts.forEach { payout ->
+                        repository.savePayout(payout)
+                    }
                 }
             }
-        }
-        viewModelScope.launch {
-            payoutLiveService.observeAutoPayoutRules(uid).collect { rules ->
-                _autoPayoutRules.value = rules
-            }
-        }
-        // Live Security Operations Firestore streams
-        viewModelScope.launch {
-            securityDefenseService.observeThreats(uid).collect { cloudThreats ->
-                if (cloudThreats.isNotEmpty()) {
-                    _securityThreats.value = cloudThreats
+            viewModelScope.launch {
+                payoutLiveService.observeSettlementWebhooks(uid).collect { hooks ->
+                    if (hooks.isNotEmpty()) {
+                        _settlementWebhooks.value = hooks
+                    }
                 }
             }
-        }
-        viewModelScope.launch {
-            securityDefenseService.observeAuditLogs(uid).collect { cloudLogs ->
-                if (cloudLogs.isNotEmpty()) {
-                    _securityAuditLogs.value = cloudLogs
+            viewModelScope.launch {
+                payoutLiveService.observeAutoPayoutRules(uid).collect { rules ->
+                    _autoPayoutRules.value = rules
                 }
             }
-        }
-        viewModelScope.launch {
-            securityDefenseService.observeContainmentPolicy(uid).collect { cloudPolicy ->
-                _containmentPolicy.value = cloudPolicy
+            // Live Security Operations Firestore streams
+            viewModelScope.launch {
+                securityDefenseService.observeThreats(uid).collect { cloudThreats ->
+                    if (cloudThreats.isNotEmpty()) {
+                        _securityThreats.value = cloudThreats
+                    }
+                }
+            }
+            viewModelScope.launch {
+                securityDefenseService.observeAuditLogs(uid).collect { cloudLogs ->
+                    if (cloudLogs.isNotEmpty()) {
+                        _securityAuditLogs.value = cloudLogs
+                    }
+                }
+            }
+            viewModelScope.launch {
+                securityDefenseService.observeContainmentPolicy(uid).collect { cloudPolicy ->
+                    _containmentPolicy.value = cloudPolicy
+                }
             }
         }
     }
@@ -713,7 +760,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Owner Payout Actions (Live Stripe & Wero Integrated) ---
+    // --- Owner Payout Actions (Live Stripe, ING Bank & Wero Integrated) ---
     fun requestOwnerPayout(
         amount: Double,
         ownerId: String = "jurgen-westerveld",
@@ -730,10 +777,12 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             val fee = speed.feeEuro
             val now = System.currentTimeMillis()
             val isStripe = speed == PayoutSpeed.STRIPE_INSTANT || speed == PayoutSpeed.STRIPE_STANDARD
-            val isImmediate = speed == PayoutSpeed.WERO_INSTANT || speed == PayoutSpeed.INSTANT || speed == PayoutSpeed.STRIPE_INSTANT
+            val isIng = speed == PayoutSpeed.ING_SEPA_INSTANT
+            val isImmediate = speed == PayoutSpeed.WERO_INSTANT || speed == PayoutSpeed.INSTANT || speed == PayoutSpeed.STRIPE_INSTANT || speed == PayoutSpeed.ING_SEPA_INSTANT
             val arrival = when (speed) {
                 PayoutSpeed.STRIPE_INSTANT -> now + 15000L
                 PayoutSpeed.STRIPE_STANDARD -> now + (24 * 60 * 60 * 1000L)
+                PayoutSpeed.ING_SEPA_INSTANT -> now + 10000L
                 PayoutSpeed.WERO_INSTANT -> now + 4000L
                 PayoutSpeed.INSTANT -> now + (5 * 60 * 1000L)
                 PayoutSpeed.STANDARD -> now + (24 * 60 * 60 * 1000L)
@@ -746,7 +795,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 currency = "EUR",
                 fee = fee,
                 netAmount = amount - fee,
-                status = if (isImmediate) PayoutStatus.COMPLETED.name else PayoutStatus.PROCESSING.name,
+                status = if (isImmediate && !isStripe && !isIng) PayoutStatus.COMPLETED.name else PayoutStatus.PROCESSING.name,
                 destinationBank = destinationBank,
                 destinationIban = destinationIban,
                 destinationBic = destinationBic,
@@ -754,23 +803,27 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 reference = reference.ifBlank {
                     when (speed) {
                         PayoutSpeed.STRIPE_INSTANT, PayoutSpeed.STRIPE_STANDARD -> "Stripe Live Payout - Oistars Draw"
+                        PayoutSpeed.ING_SEPA_INSTANT -> "ING Open Banking SEPA - Oistars Draw"
                         PayoutSpeed.WERO_INSTANT -> "Wero Instant Wire - Oistars Draw"
                         else -> "Owner Draw - Oistars International"
                     }
                 },
                 initiatedAt = now,
                 estimatedArrivalAt = arrival,
-                completedAt = if (isImmediate && !isStripe) now else null,
+                completedAt = if (isImmediate && !isStripe && !isIng) now else null,
                 notes = notes.ifBlank {
                     when (speed) {
                         PayoutSpeed.STRIPE_INSTANT -> "Dispatched via live Stripe Payouts API (Instant)"
                         PayoutSpeed.STRIPE_STANDARD -> "Dispatched via live Stripe Payouts API (Standard SEPA)"
+                        PayoutSpeed.ING_SEPA_INSTANT -> "Dispatched via live ING Bank Open Banking SEPA API"
                         PayoutSpeed.WERO_INSTANT -> "Settled in real-time (< 5s) via Wero (European Payments Initiative) to ING NL43INGB0006372146"
                         else -> ""
                     }
                 },
+                stripeDestinationBankId = if (isStripe) stripeBalanceState.value.defaultBankAccountId else null,
                 providerRail = when (speed) {
                     PayoutSpeed.STRIPE_INSTANT, PayoutSpeed.STRIPE_STANDARD -> "STRIPE"
+                    PayoutSpeed.ING_SEPA_INSTANT -> "ING"
                     PayoutSpeed.WERO_INSTANT -> "WERO"
                     else -> "SEPA"
                 }
@@ -787,6 +840,21 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 }.onFailure { err ->
                     _userFeedbackMessage.value =
                         "Stripe payout failed: ${err.message ?: "Configure STRIPE_SECRET_KEY in AI Studio Secrets"}"
+                }
+                return@launch
+            }
+
+            if (isIng) {
+                val liveResult = payoutLiveService.initiateLivePayout(activeUserId(), draftPayout)
+                _isPayoutSyncing.value = false
+                liveResult.onSuccess { livePayout ->
+                    repository.savePayout(livePayout)
+                    payoutLiveService.fetchLiveIngAccountBalance(activeUserId())
+                    _userFeedbackMessage.value =
+                        "ING SEPA transfer ${livePayout.ingTransactionId ?: livePayout.id} (€%.2f) ${livePayout.payoutStatus.label}".format(livePayout.amount)
+                }.onFailure { err ->
+                    _userFeedbackMessage.value =
+                        "ING Bank transfer failed: ${err.message ?: "Configure ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets"}"
                 }
                 return@launch
             }
@@ -836,16 +904,24 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             stripeResult.getOrNull()?.forEach { stripePayout ->
                 repository.savePayout(stripePayout)
             }
+            payoutLiveService.fetchLiveIngAccountBalance(uid)
             payoutLiveService.probeGatewayHealth(uid)
             _isPayoutSyncing.value = false
             val st = stripeBalanceState.value
+            val ing = ingAccountState.value
             _userFeedbackMessage.value = when {
+                st.isConfigured && st.errorMessage == null && ing.isConfigured && ing.errorMessage == null ->
+                    "Stripe (€%.2f) & ING (€%.2f) synced".format(st.availableBalanceEur, ing.availableBalanceEur)
                 st.isConfigured && st.errorMessage == null ->
                     "Stripe Live synced (${st.recentPayoutsCount} payouts • €%.2f available)".format(st.availableBalanceEur)
+                ing.isConfigured && ing.errorMessage == null ->
+                    "ING Open Banking synced (€%.2f available)".format(ing.availableBalanceEur)
                 st.errorMessage != null ->
                     "Stripe sync warning: ${st.errorMessage}"
+                ing.errorMessage != null ->
+                    "ING sync warning: ${ing.errorMessage}"
                 else ->
-                    "Gateway refreshed • Add STRIPE_SECRET_KEY in Secrets for live Stripe balance"
+                    "Gateway refreshed • Add Stripe / ING credentials in Secrets for live bank balances"
             }
         }
     }
@@ -879,13 +955,21 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             _userFeedbackMessage.value = "Sweep skipped: €%.2f sweepable is below €%.2f min threshold".format(sweepable, rules.minThreshold)
             return
         }
-        val sweepSpeed = if (stripeBalanceState.value.isConfigured) PayoutSpeed.STRIPE_INSTANT else PayoutSpeed.WERO_INSTANT
+        val sweepSpeed = when {
+            stripeBalanceState.value.isConfigured -> PayoutSpeed.STRIPE_INSTANT
+            ingAccountState.value.isConfigured -> PayoutSpeed.ING_SEPA_INSTANT
+            else -> PayoutSpeed.WERO_INSTANT
+        }
         requestOwnerPayout(
             amount = sweepable,
             ownerId = activeUserId(),
             ownerName = ownerName,
             speed = sweepSpeed,
-            reference = if (sweepSpeed == PayoutSpeed.STRIPE_INSTANT) "Automated Stripe Treasury Sweep" else "Automated Wero Treasury Sweep",
+            reference = when (sweepSpeed) {
+                PayoutSpeed.STRIPE_INSTANT -> "Automated Stripe Treasury Sweep"
+                PayoutSpeed.ING_SEPA_INSTANT -> "Automated ING SEPA Treasury Sweep"
+                else -> "Automated Wero Treasury Sweep"
+            },
             notes = "Triggered by Automated Settlement Rules (Reserve float €%.2f retained)".format(rules.reserveFloat)
         )
     }
@@ -1045,12 +1129,16 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                     )
                 )
             }
+            val ownerUid = authenticatedUidOrNull() ?: _userCart.value.userId
             val updatedCart = _userCart.value.copy(
+                userId = ownerUid,
                 updatedAt = System.currentTimeMillis(),
                 items = currentItems
             )
             _userCart.value = updatedCart
-            commerceRepository.saveUserCart(updatedCart)
+            if (ownerUid.isNotBlank()) {
+                commerceRepository.saveUserCart(updatedCart)
+            }
             _userFeedbackMessage.value = "Added \"${product.name}\" to Cart"
         }
     }
@@ -1099,93 +1187,285 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 _userFeedbackMessage.value = "Cannot checkout: Cart is empty"
                 return@launch
             }
-
-            val orderId = "ORD-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
-            val invoiceId = "INV-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
-            val now = System.currentTimeMillis()
-
-            // 1. Build Order items
-            val orderItems = cart.items.map {
-                OrderItem(
-                    productId = it.productId,
-                    productName = it.productName,
-                    quantity = it.quantity,
-                    priceAtTime = it.priceAtTime
-                )
-            }
-
-            // 2. Build Invoice items with 21% EU VAT
-            val invoiceItems = cart.items.map {
-                InvoiceItem(
-                    id = "ITEM-${it.productId}",
-                    description = "${it.productName} (${it.category})",
-                    quantity = it.quantity.toDouble(),
-                    unitPrice = it.priceAtTime,
-                    taxRate = 21.0
-                )
-            }
-
-            val subtotal = invoiceItems.sumOf { it.subtotal }
-            val taxTotal = invoiceItems.sumOf { it.taxAmount }
-            val totalAmount = subtotal + taxTotal
-
-            // 3. Create and place Order in Firestore
-            // 3. Create and place Order in Room and Cloud Firestore via OrderRepository
-            val newOrder = Order(
-                id = orderId,
-                clientID = cart.userId,
-                productIDs = orderItems.map { it.productId },
-                amount = totalAmount,
-                status = "PAID",
-                timestamp = now,
-                invoiceId = invoiceId,
-                shippingAddress = shippingAddress,
+            completeCartOrderInternal(
+                customerName = customerName,
                 customerEmail = customerEmail,
-                customerName = customerName
+                shippingAddress = shippingAddress,
+                paymentMethodLabel = "Direct Store Checkout (Wero / SEPA Instant)",
+                paymentTermsLabel = "Instant Checkout (SEPA/iDEAL)",
+                transactionRefPrefix = "ORDER",
+                stripePaymentIntentId = null
             )
+        }
+    }
 
-            orderRepository.insertOrder(newOrder, syncToCloud = true)
-            commerceRepository.clearUserCart(cart.userId)
-            _userCart.value = Cart(userId = cart.userId)
+    fun startCartStripePayment(
+        customerName: String = "Jurgen Paul Westerveld",
+        customerEmail: String = "westerveldjp@gmail.com",
+        shippingAddress: String = "Keizersgracht 421, 1016 EK Amsterdam, Netherlands"
+    ) {
+        viewModelScope.launch {
+            val cart = _userCart.value
+            if (cart.items.isEmpty()) {
+                _userFeedbackMessage.value = "Cannot pay with Stripe: Cart is empty"
+                return@launch
+            }
+            if (_isProcessingStripeCheckout.value) return@launch
 
-            // 4. Auto-generate paid invoice in Billing system
-            val autoInvoice = InvoiceEntity(
-                id = invoiceId,
-                clientId = "CLI-STORE-${orderId.takeLast(4)}",
-                clientName = customerName,
-                clientEmail = customerEmail,
-                status = InvoiceStatus.PAID.name,
-                issueDate = now,
-                dueDate = now,
-                currency = "EUR",
-                itemsJson = InvoiceItemSerializer.toJson(invoiceItems),
-                subtotal = subtotal,
-                taxTotal = taxTotal,
-                discountTotal = 0.0,
-                totalAmount = totalAmount,
-                amountPaid = totalAmount,
-                paymentTerms = "Instant Checkout (SEPA/iDEAL)",
-                notes = "Auto-generated from Store Order #$orderId ($shippingAddress)",
-                paidAt = now,
-                createdAt = now
-            )
-            repository.saveInvoice(autoInvoice)
+            val subtotal = cart.totalAmount
+            val totalAmount = subtotal + (subtotal * 0.21)
+            val orderPreviewRef = "ORD-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
 
-            // 5. Record Payment transaction
-            val payment = PaymentEntity(
-                id = "PAY-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}",
-                invoiceId = invoiceId,
-                clientName = customerName,
+            _isProcessingStripeCheckout.value = true
+            val res = payoutLiveService.createCustomerPaymentIntent(
+                userId = activeUserId(),
                 amount = totalAmount,
                 currency = "EUR",
-                paymentMethod = "Direct Store Checkout (Wero / SEPA Instant)",
-                transactionRef = "ORDER-$orderId",
-                paymentDate = now,
-                notes = "Real-time settlement for Order #$orderId"
+                description = "Oistars Store Order $orderPreviewRef (${cart.itemCount} items)",
+                customerEmail = customerEmail,
+                orderId = orderPreviewRef
             )
-            repository.savePayment(payment)
+            _isProcessingStripeCheckout.value = false
 
-            _userFeedbackMessage.value = "Order #$orderId placed! Auto-generated Invoice #$invoiceId (€%.2f) and credited to balance".format(totalAmount)
+            res.onSuccess { intent ->
+                val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
+                if (pubKey.isNullOrBlank()) {
+                    _userFeedbackMessage.value =
+                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                    return@onSuccess
+                }
+                runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
+                _activeStripePaymentSession.value = ActiveStripePaymentSession(
+                    paymentIntentId = intent.paymentIntentId,
+                    clientSecret = intent.clientSecret,
+                    publishableKey = pubKey,
+                    customerName = customerName,
+                    customerEmail = customerEmail,
+                    amount = intent.amount,
+                    currency = intent.currency,
+                    isLiveMode = intent.isLiveMode,
+                    target = StripePaymentTarget.CartOrder(
+                        customerName = customerName,
+                        customerEmail = customerEmail,
+                        shippingAddress = shippingAddress,
+                        amountEur = totalAmount
+                    )
+                )
+            }.onFailure { err ->
+                _userFeedbackMessage.value =
+                    "Stripe PaymentSheet setup failed: ${err.message ?: "Configure Stripe keys in AI Studio Secrets"}"
+            }
+        }
+    }
+
+    fun startInvoiceStripePayment(invoice: InvoiceEntity) {
+        viewModelScope.launch {
+            if (invoice.balanceDue <= 0.0) {
+                _userFeedbackMessage.value = "Invoice ${invoice.id} is already paid."
+                return@launch
+            }
+            if (_isProcessingStripeCheckout.value) return@launch
+
+            _isProcessingStripeCheckout.value = true
+            val res = payoutLiveService.createCustomerPaymentIntent(
+                userId = activeUserId(),
+                amount = invoice.balanceDue,
+                currency = invoice.currency.ifBlank { "EUR" },
+                description = "Oistars Invoice ${invoice.id} (${invoice.clientName})",
+                customerEmail = invoice.clientEmail,
+                invoiceId = invoice.id
+            )
+            _isProcessingStripeCheckout.value = false
+
+            res.onSuccess { intent ->
+                val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
+                if (pubKey.isNullOrBlank()) {
+                    _userFeedbackMessage.value =
+                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                    return@onSuccess
+                }
+                runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
+                _activeStripePaymentSession.value = ActiveStripePaymentSession(
+                    paymentIntentId = intent.paymentIntentId,
+                    clientSecret = intent.clientSecret,
+                    publishableKey = pubKey,
+                    customerName = invoice.clientName,
+                    customerEmail = invoice.clientEmail,
+                    amount = intent.amount,
+                    currency = intent.currency,
+                    isLiveMode = intent.isLiveMode,
+                    target = StripePaymentTarget.InvoicePayment(
+                        invoice = invoice,
+                        amountDue = invoice.balanceDue
+                    )
+                )
+            }.onFailure { err ->
+                _userFeedbackMessage.value =
+                    "Stripe Invoice Payment setup failed: ${err.message ?: "Configure Stripe keys in AI Studio Secrets"}"
+            }
+        }
+    }
+
+    fun handleStripePaymentCompleted(session: ActiveStripePaymentSession) {
+        _activeStripePaymentSession.value = null
+        viewModelScope.launch {
+            val uid = activeUserId()
+            val modeLabel = if (session.isLiveMode) "Live" else "Test"
+            when (val target = session.target) {
+                is StripePaymentTarget.CartOrder -> {
+                    completeCartOrderInternal(
+                        customerName = target.customerName,
+                        customerEmail = target.customerEmail,
+                        shippingAddress = target.shippingAddress,
+                        paymentMethodLabel = "Stripe PaymentSheet ($modeLabel)",
+                        paymentTermsLabel = "Stripe Card/Wallet ($modeLabel)",
+                        transactionRefPrefix = session.paymentIntentId,
+                        stripePaymentIntentId = session.paymentIntentId
+                    )
+                    payoutLiveService.recordCustomerStripePaymentWebhook(
+                        userId = uid,
+                        paymentIntentId = session.paymentIntentId,
+                        amount = session.amount,
+                        currency = session.currency,
+                        reference = "Store Order (${target.customerName})"
+                    )
+                }
+
+                is StripePaymentTarget.InvoicePayment -> {
+                    repository.recordPayment(
+                        invoice = target.invoice,
+                        paymentAmount = target.amountDue,
+                        paymentMethod = "Stripe PaymentSheet ($modeLabel)",
+                        transactionRef = session.paymentIntentId,
+                        notes = "Paid via Stripe PaymentSheet ($modeLabel) • ${session.paymentIntentId}"
+                    )
+                    payoutLiveService.recordCustomerStripePaymentWebhook(
+                        userId = uid,
+                        paymentIntentId = session.paymentIntentId,
+                        amount = session.amount,
+                        currency = session.currency,
+                        reference = "Invoice ${target.invoice.id}"
+                    )
+                    _userFeedbackMessage.value =
+                        "Stripe payment confirmed (€%.2f) for Invoice ${target.invoice.id} (${session.paymentIntentId})".format(target.amountDue)
+                }
+            }
+        }
+    }
+
+    fun handleStripePaymentCanceled() {
+        _activeStripePaymentSession.value = null
+        _userFeedbackMessage.value = "Stripe payment canceled — no charge was made."
+    }
+
+    fun handleStripePaymentFailed(errorMessage: String) {
+        _activeStripePaymentSession.value = null
+        _userFeedbackMessage.value = "Stripe payment failed: $errorMessage"
+    }
+
+    private suspend fun completeCartOrderInternal(
+        customerName: String,
+        customerEmail: String,
+        shippingAddress: String,
+        paymentMethodLabel: String,
+        paymentTermsLabel: String,
+        transactionRefPrefix: String,
+        stripePaymentIntentId: String?
+    ) {
+        val cart = _userCart.value
+        if (cart.items.isEmpty()) return
+
+        val orderId = "ORD-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
+        val invoiceId = "INV-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
+        val now = System.currentTimeMillis()
+
+        val orderItems = cart.items.map {
+            OrderItem(
+                productId = it.productId,
+                productName = it.productName,
+                quantity = it.quantity,
+                priceAtTime = it.priceAtTime
+            )
+        }
+
+        val invoiceItems = cart.items.map {
+            InvoiceItem(
+                id = "ITEM-${it.productId}",
+                description = "${it.productName} (${it.category})",
+                quantity = it.quantity.toDouble(),
+                unitPrice = it.priceAtTime,
+                taxRate = 21.0
+            )
+        }
+
+        val subtotal = invoiceItems.sumOf { it.subtotal }
+        val taxTotal = invoiceItems.sumOf { it.taxAmount }
+        val totalAmount = subtotal + taxTotal
+
+        val newOrder = Order(
+            id = orderId,
+            clientID = cart.userId,
+            productIDs = orderItems.map { it.productId },
+            amount = totalAmount,
+            status = "PAID",
+            timestamp = now,
+            invoiceId = invoiceId,
+            shippingAddress = shippingAddress,
+            customerEmail = customerEmail,
+            customerName = customerName
+        )
+
+        orderRepository.insertOrder(newOrder, syncToCloud = true)
+        commerceRepository.clearUserCart(cart.userId)
+        _userCart.value = Cart(userId = cart.userId)
+
+        val autoInvoice = InvoiceEntity(
+            id = invoiceId,
+            clientId = "CLI-STORE-${orderId.takeLast(4)}",
+            clientName = customerName,
+            clientEmail = customerEmail,
+            status = InvoiceStatus.PAID.name,
+            issueDate = now,
+            dueDate = now,
+            currency = "EUR",
+            itemsJson = InvoiceItemSerializer.toJson(invoiceItems),
+            subtotal = subtotal,
+            taxTotal = taxTotal,
+            discountTotal = 0.0,
+            totalAmount = totalAmount,
+            amountPaid = totalAmount,
+            paymentTerms = paymentTermsLabel,
+            notes = if (stripePaymentIntentId != null) {
+                "Paid via Stripe ($stripePaymentIntentId) for Store Order #$orderId ($shippingAddress)"
+            } else {
+                "Auto-generated from Store Order #$orderId ($shippingAddress)"
+            },
+            paidAt = now,
+            createdAt = now
+        )
+        repository.saveInvoice(autoInvoice)
+
+        val payment = PaymentEntity(
+            id = "PAY-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}",
+            invoiceId = invoiceId,
+            clientName = customerName,
+            amount = totalAmount,
+            currency = "EUR",
+            paymentMethod = paymentMethodLabel,
+            transactionRef = stripePaymentIntentId ?: "$transactionRefPrefix-$orderId",
+            paymentDate = now,
+            notes = if (stripePaymentIntentId != null) {
+                "Stripe PaymentSheet settlement for Order #$orderId"
+            } else {
+                "Real-time settlement for Order #$orderId"
+            }
+        )
+        repository.savePayment(payment)
+
+        _userFeedbackMessage.value = if (stripePaymentIntentId != null) {
+            "Stripe payment confirmed ($stripePaymentIntentId)! Order #$orderId & Invoice #$invoiceId (€%.2f) paid".format(totalAmount)
+        } else {
+            "Order #$orderId placed! Auto-generated Invoice #$invoiceId (€%.2f) and credited to balance".format(totalAmount)
         }
     }
 

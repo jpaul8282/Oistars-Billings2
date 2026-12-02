@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import android.util.Base64
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,12 +28,28 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.URLEncoder
+import java.security.KeyFactory
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import kotlin.math.roundToLong
 
 private const val TAG = "PayoutLiveService"
 private const val STRIPE_API_BASE = "https://api.stripe.com/v1"
+private const val DEFAULT_ING_API_BASE = "https://api.sandbox.ing.com"
 
 object StripeHelpers {
     fun isValidStripeSecretKey(key: String?): Boolean {
@@ -46,6 +63,24 @@ object StripeHelpers {
         if (!isValidStripeSecretKey(key)) return false
         val trimmed = key!!.trim()
         return trimmed.startsWith("sk_live_") || trimmed.startsWith("rk_live_")
+    }
+
+    fun isValidPublishableKey(key: String?): Boolean {
+        if (key.isNullOrBlank()) return false
+        val trimmed = key.trim()
+        if (trimmed.contains("PLACEHOLDER", ignoreCase = true)) return false
+        return (trimmed.startsWith("pk_live_") || trimmed.startsWith("pk_test_")) && trimmed.length >= 16
+    }
+
+    fun isLivePublishableKey(key: String?): Boolean {
+        if (!isValidPublishableKey(key)) return false
+        return key!!.trim().startsWith("pk_live_")
+    }
+
+    fun maskPublishableKey(key: String?): String {
+        if (!isValidPublishableKey(key)) return "Not Configured"
+        val trimmed = key!!.trim()
+        return "${trimmed.take(12)}••••${trimmed.takeLast(4)}"
     }
 
     fun validConnectAccountId(accountId: String?): String? {
@@ -73,6 +108,139 @@ object StripeHelpers {
     }
 }
 
+object IngBankHelpers {
+    fun isValidCredential(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val trimmed = value.trim()
+        return trimmed.isNotEmpty() && !trimmed.contains("PLACEHOLDER", ignoreCase = true)
+    }
+
+    fun isIngConfigured(clientId: String?, clientSecret: String?): Boolean =
+        isValidCredential(clientId) && isValidCredential(clientSecret)
+
+    fun isSandboxUrl(baseUrl: String?): Boolean =
+        baseUrl.isNullOrBlank() || baseUrl.contains("sandbox", ignoreCase = true)
+
+    fun normalizeIban(iban: String?): String =
+        (iban ?: "NL43INGB0006372146").replace(" ", "").uppercase(Locale.US)
+
+    fun mapIngStatus(ingStatus: String?): PayoutStatus {
+        return when (ingStatus?.trim()?.uppercase(Locale.US)) {
+            "ACSC", "ACCC", "SETTLED" -> PayoutStatus.COMPLETED
+            "RJCT", "CANC", "FAILED" -> PayoutStatus.FAILED
+            "ACTC", "ACCP", "ACSP", "PDNG", "RCVD" -> PayoutStatus.PROCESSING
+            else -> PayoutStatus.PROCESSING
+        }
+    }
+
+    fun sha256DigestHeader(body: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
+        return "SHA-256=${Base64.encodeToString(digest, Base64.NO_WRAP)}"
+    }
+
+    fun httpDateNow(): String {
+        val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("GMT")
+        return fmt.format(Date())
+    }
+
+    fun signRequestIfKeyProvided(
+        method: String,
+        reqPath: String,
+        dateHeader: String,
+        digestHeader: String,
+        clientId: String,
+        signingKeyPem: String?
+    ): String? {
+        if (signingKeyPem.isNullOrBlank() ||
+            signingKeyPem.contains("PLACEHOLDER", ignoreCase = true) ||
+            !signingKeyPem.contains("BEGIN")
+        ) {
+            return null
+        }
+        return runCatching {
+            val cleanPem = signingKeyPem
+                .replace("-----BEGIN PRIVATE KEY-----", "")
+                .replace("-----END PRIVATE KEY-----", "")
+                .replace("\\n", "")
+                .replace("\n", "")
+                .replace("\r", "")
+                .trim()
+            val keyBytes = Base64.decode(cleanPem, Base64.DEFAULT)
+            val privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+            val signingString = "(request-target): ${method.lowercase(Locale.US)} $reqPath\ndate: $dateHeader\ndigest: $digestHeader"
+            val sig = Signature.getInstance("SHA256withRSA")
+            sig.initSign(privateKey)
+            sig.update(signingString.toByteArray(Charsets.UTF_8))
+            val b64 = Base64.encodeToString(sig.sign(), Base64.NO_WRAP)
+            """keyId="$clientId",algorithm="rsa-sha256",headers="(request-target) date digest",signature="$b64""""
+        }.getOrNull()
+    }
+
+    fun requiresMtlsClientCert(baseUrl: String?): Boolean {
+        val url = (baseUrl ?: "").trim().lowercase(Locale.US)
+        return url.startsWith("https://") && url.contains("ing.com")
+    }
+
+    fun buildMtlsOkHttpClient(
+        baseClient: OkHttpClient,
+        tlsCertPem: String?,
+        tlsKeyPem: String?
+    ): OkHttpClient {
+        if (!isValidCredential(tlsCertPem) || !isValidCredential(tlsKeyPem)) return baseClient
+        val certNormalized = tlsCertPem!!.replace("\\n", "\n").trim()
+        val keyNormalized = tlsKeyPem!!.replace("\\n", "\n").trim()
+        if (!certNormalized.contains("BEGIN CERTIFICATE") || !keyNormalized.contains("BEGIN")) {
+            return baseClient
+        }
+        return runCatching {
+            val cf = CertificateFactory.getInstance("X.509")
+            val certs = cf.generateCertificates(ByteArrayInputStream(certNormalized.toByteArray(Charsets.UTF_8))).toTypedArray()
+            if (certs.isEmpty()) return@runCatching baseClient
+
+            val cleanKey = keyNormalized
+                .replace("-----BEGIN PRIVATE KEY-----", "")
+                .replace("-----END PRIVATE KEY-----", "")
+                .replace("-----BEGIN RSA PRIVATE KEY-----", "")
+                .replace("-----END RSA PRIVATE KEY-----", "")
+                .replace("\n", "")
+                .replace("\r", "")
+                .trim()
+            val keyBytes = Base64.decode(cleanKey, Base64.DEFAULT)
+            val privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+
+            val emptyPass = CharArray(0)
+            val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setKeyEntry("ing-mtls", privateKey, emptyPass, certs)
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore, emptyPass)
+            }
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(null as KeyStore?)
+            }
+            val trustManager = tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(kmf.keyManagers, arrayOf(trustManager), null)
+            }
+
+            baseClient.newBuilder()
+                .sslSocketFactory(sslContext.socketFactory, trustManager)
+                .build()
+        }.getOrDefault(baseClient)
+    }
+}
+
+data class StripeExternalBankAccount(
+    val id: String,
+    val bankName: String = "ING Bank N.V.",
+    val last4: String = "2146",
+    val currency: String = "EUR",
+    val defaultForCurrency: Boolean = false,
+    val status: String = "verified"
+)
+
 data class StripeLiveBalanceState(
     val isConfigured: Boolean = false,
     val isLiveMode: Boolean = false,
@@ -83,6 +251,8 @@ data class StripeLiveBalanceState(
     val pendingBalanceEur: Double = 0.0,
     val bankName: String = "ING Bank N.V.",
     val ibanLast4: String = "2146",
+    val defaultBankAccountId: String? = null,
+    val externalBanks: List<StripeExternalBankAccount> = emptyList(),
     val scheduleInterval: String = "manual",
     val recentPayoutsCount: Int = 0,
     val lastSyncedAt: Long = 0L,
@@ -90,16 +260,62 @@ data class StripeLiveBalanceState(
     val statusMessage: String = "Configure STRIPE_SECRET_KEY in AI Studio Secrets for live Stripe balance & payouts"
 )
 
+data class StripePublishableConfigState(
+    val isPublishableConfigured: Boolean = false,
+    val isSecretConfigured: Boolean = false,
+    val isLiveMode: Boolean = false,
+    val maskedPublishableKey: String = "Not Configured",
+    val modeLabel: String = "Key Setup Needed",
+    val statusMessage: String = "Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets to enable Stripe PaymentSheet"
+)
+
+data class StripePaymentIntentResult(
+    val paymentIntentId: String,
+    val clientSecret: String,
+    val publishableKey: String? = null,
+    val amount: Double,
+    val currency: String = "EUR",
+    val status: String = "requires_payment_method",
+    val isLiveMode: Boolean = false,
+    val viaBackendProxy: Boolean = false
+)
+
+data class StripeCheckoutSessionResult(
+    val sessionId: String,
+    val url: String,
+    val amount: Double,
+    val currency: String = "EUR",
+    val status: String = "open"
+)
+
+data class IngLiveAccountState(
+    val isConfigured: Boolean = false,
+    val isSandbox: Boolean = true,
+    val accountId: String? = null,
+    val iban: String = "NL43 INGB 0006 3721 46",
+    val bic: String = "INGBNL2A",
+    val bankName: String = "ING Bank N.V.",
+    val currency: String = "EUR",
+    val bookedBalanceEur: Double = 0.0,
+    val availableBalanceEur: Double = 0.0,
+    val accountsCount: Int = 0,
+    val lastSyncedAt: Long = 0L,
+    val errorMessage: String? = null,
+    val statusMessage: String = "Configure ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets for live ING Open Banking"
+)
+
 data class PayoutGatewayStatus(
     val isConnected: Boolean = true,
-    val gatewayName: String = "Stripe Connect + Wero EPI",
+    val gatewayName: String = "Stripe Connect + ING Bank + Wero EPI",
     val latencyMs: Long = 42L,
     val lastSyncedAt: Long = System.currentTimeMillis(),
     val activeWebhooksCount: Int = 0,
     val statusMessage: String = "Connected to Live Settlement Mesh",
     val stripeConnected: Boolean = false,
     val stripeModeLabel: String = "Setup Needed",
-    val stripeAccountId: String? = null
+    val stripeAccountId: String? = null,
+    val ingConnected: Boolean = false,
+    val ingModeLabel: String = "ING Setup Needed"
 )
 
 data class AutoPayoutRules(
@@ -123,6 +339,7 @@ data class SettlementWebhookEvent(
 
 /**
  * Live payout settlement service combining Stripe Payouts & Balance REST API,
+ * ING Bank Open Banking API (OAuth2, AIS v3 Accounts/Balances, PIS SEPA Credit Transfer),
  * Cloud Functions Express gateway, and Cloud Firestore real-time listeners.
  */
 class PayoutLiveService(
@@ -130,7 +347,14 @@ class PayoutLiveService(
     private val backendBaseUrl: String = "http://10.0.2.2:5001",
     private val stripeApiBase: String = STRIPE_API_BASE,
     private val stripeKeyOverride: String? = null,
-    private val connectAccountOverride: String? = null
+    private val connectAccountOverride: String? = null,
+    private val ingApiBase: String = BuildConfig.ING_API_BASE_URL.ifBlank { DEFAULT_ING_API_BASE },
+    private val ingClientIdOverride: String? = null,
+    private val ingClientSecretOverride: String? = null,
+    private val ingSigningKeyOverride: String? = null,
+    private val ingTlsCertOverride: String? = null,
+    private val ingTlsKeyOverride: String? = null,
+    private val stripePublishableKeyOverride: String? = null
 ) {
 
     private val db: FirebaseFirestore? = runCatching {
@@ -145,6 +369,14 @@ class PayoutLiveService(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val ingHttpClient: OkHttpClient by lazy {
+        IngBankHelpers.buildMtlsOkHttpClient(
+            baseClient = httpClient,
+            tlsCertPem = configuredIngTlsCert(),
+            tlsKeyPem = configuredIngTlsKey() ?: configuredIngSigningKey()
+        )
+    }
+
     private val _gatewayStatus = MutableStateFlow(PayoutGatewayStatus())
     val gatewayStatus: StateFlow<PayoutGatewayStatus> = _gatewayStatus.asStateFlow()
 
@@ -157,13 +389,93 @@ class PayoutLiveService(
     )
     val stripeBalanceState: StateFlow<StripeLiveBalanceState> = _stripeBalanceState.asStateFlow()
 
+    private val _stripePublishableState = MutableStateFlow(buildPublishableConfigState())
+    val stripePublishableState: StateFlow<StripePublishableConfigState> = _stripePublishableState.asStateFlow()
+
+    private val _ingAccountState = MutableStateFlow(
+        IngLiveAccountState(
+            isConfigured = IngBankHelpers.isIngConfigured(
+                ingClientIdOverride ?: BuildConfig.ING_CLIENT_ID,
+                ingClientSecretOverride ?: BuildConfig.ING_CLIENT_SECRET
+            ),
+            isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
+            iban = BuildConfig.ING_IBAN.ifBlank { "NL43INGB0006372146" }
+        )
+    )
+    val ingAccountState: StateFlow<IngLiveAccountState> = _ingAccountState.asStateFlow()
+
     private fun configuredStripeKey(): String? {
         val key = stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY
         return if (StripeHelpers.isValidStripeSecretKey(key)) key.trim() else null
     }
 
+    fun configuredPublishableKey(): String? {
+        val key = stripePublishableKeyOverride ?: BuildConfig.STRIPE_PUBLISHABLE_KEY
+        return if (StripeHelpers.isValidPublishableKey(key)) key.trim() else null
+    }
+
+    private fun buildPublishableConfigState(): StripePublishableConfigState {
+        val rawPub = stripePublishableKeyOverride ?: BuildConfig.STRIPE_PUBLISHABLE_KEY
+        val pubValid = StripeHelpers.isValidPublishableKey(rawPub)
+        val secretValid = StripeHelpers.isValidStripeSecretKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY)
+        val liveMode = StripeHelpers.isLivePublishableKey(rawPub) ||
+            StripeHelpers.isLiveStripeKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY)
+        val masked = StripeHelpers.maskPublishableKey(rawPub)
+        val modeLabel = when {
+            pubValid && liveMode -> "Stripe Live Ready"
+            pubValid -> "Stripe Test Ready"
+            secretValid -> "Secret Key Only"
+            else -> "Key Setup Needed"
+        }
+        val statusMsg = when {
+            pubValid && secretValid ->
+                "Stripe PaymentSheet ready ($masked · ${if (liveMode) "Live" else "Test"} Mode)"
+            pubValid ->
+                "Publishable key ready ($masked). Server/secret key required to mint PaymentIntents."
+            else ->
+                "Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets to initialize Stripe PaymentSheet."
+        }
+        return StripePublishableConfigState(
+            isPublishableConfigured = pubValid,
+            isSecretConfigured = secretValid,
+            isLiveMode = liveMode,
+            maskedPublishableKey = masked,
+            modeLabel = modeLabel,
+            statusMessage = statusMsg
+        )
+    }
+
     private fun configuredConnectAccountId(): String? =
         StripeHelpers.validConnectAccountId(connectAccountOverride ?: BuildConfig.STRIPE_CONNECT_ACCOUNT_ID)
+
+    private fun configuredIngClientId(): String? {
+        val id = ingClientIdOverride ?: BuildConfig.ING_CLIENT_ID
+        return if (IngBankHelpers.isValidCredential(id)) id.trim() else null
+    }
+
+    private fun configuredIngClientSecret(): String? {
+        val secret = ingClientSecretOverride ?: BuildConfig.ING_CLIENT_SECRET
+        return if (IngBankHelpers.isValidCredential(secret)) secret.trim() else null
+    }
+
+    private fun configuredIngSigningKey(): String? {
+        val pem = ingSigningKeyOverride ?: BuildConfig.ING_SIGNING_KEY_PEM
+        return if (IngBankHelpers.isValidCredential(pem) && pem.contains("BEGIN")) pem.trim() else null
+    }
+
+    private fun configuredIngTlsCert(): String? {
+        val cert = ingTlsCertOverride ?: BuildConfig.ING_TLS_CERT_PEM
+        return if (IngBankHelpers.isValidCredential(cert) && cert.contains("BEGIN CERTIFICATE")) cert.trim() else null
+    }
+
+    private fun configuredIngTlsKey(): String? {
+        val key = ingTlsKeyOverride ?: BuildConfig.ING_TLS_KEY_PEM
+        return if (IngBankHelpers.isValidCredential(key) && key.contains("BEGIN")) key.trim() else null
+    }
+
+    private fun hasDirectIngMtlsCert(): Boolean {
+        return configuredIngTlsCert() != null && (configuredIngTlsKey() != null || configuredIngSigningKey() != null)
+    }
 
     fun observeLivePayouts(userId: String): Flow<List<PayoutEntity>> = callbackFlow {
         val firestore = db
@@ -189,8 +501,13 @@ class PayoutLiveService(
                         val fee = (data["fee"] as? Number)?.toDouble() ?: 0.0
                         val speed = data["payoutSpeed"] as? String ?: PayoutSpeed.STRIPE_INSTANT.name
                         val stripeId = data["stripePayoutId"] as? String
+                        val ingTxId = data["ingTransactionId"] as? String
                         val inferredRail = data["providerRail"] as? String
-                            ?: if (!stripeId.isNullOrBlank() || speed.startsWith("STRIPE_")) "STRIPE" else "WERO"
+                            ?: when {
+                                !stripeId.isNullOrBlank() || speed.startsWith("STRIPE_") -> "STRIPE"
+                                !ingTxId.isNullOrBlank() || speed.startsWith("ING_") -> "ING"
+                                else -> "WERO"
+                            }
                         PayoutEntity(
                             id = data["id"] as? String ?: doc.id,
                             ownerId = data["ownerId"] as? String ?: userId,
@@ -212,6 +529,8 @@ class PayoutLiveService(
                             stripePayoutId = stripeId,
                             stripeBalanceTxId = data["stripeBalanceTxId"] as? String,
                             stripeArrivalDate = (data["stripeArrivalDate"] as? Number)?.toLong(),
+                            stripeDestinationBankId = data["stripeDestinationBankId"] as? String,
+                            ingTransactionId = ingTxId,
                             providerRail = inferredRail
                         )
                     }
@@ -368,6 +687,10 @@ class PayoutLiveService(
                 val isLive = mode.equals("live", ignoreCase = true)
                 val acctId = backendResult.optString("accountId", "").ifBlank { connectAccountId }
                 val fetchedPayouts = fetchBackendStripePayouts(userId, secretKey)
+                val extBanks = parseExternalBanksArray(backendResult.optJSONArray("externalBanks"))
+                val defaultBankId = backendResult.optString("defaultBankAccountId", "").ifBlank {
+                    extBanks.firstOrNull { it.defaultForCurrency }?.id ?: extBanks.firstOrNull()?.id
+                }
                 val now = System.currentTimeMillis()
                 val latency = (now - startedAt).coerceAtLeast(15L)
 
@@ -381,6 +704,8 @@ class PayoutLiveService(
                     pendingBalanceEur = backendResult.optDouble("pendingEur", 0.0),
                     bankName = backendResult.optString("bankName", "ING Bank N.V."),
                     ibanLast4 = backendResult.optString("ibanLast4", "2146"),
+                    defaultBankAccountId = defaultBankId,
+                    externalBanks = extBanks,
                     scheduleInterval = backendResult.optString("scheduleInterval", "manual"),
                     recentPayoutsCount = fetchedPayouts.size,
                     lastSyncedAt = now,
@@ -425,10 +750,11 @@ class PayoutLiveService(
                 val acctId = accountJson?.optString("id", "")?.ifBlank { null } ?: connectAccountId
                 val acctEmail = accountJson?.optString("email", "")?.ifBlank { null }
                 val payoutsEnabled = accountJson?.optBoolean("payouts_enabled", true) ?: true
-                val extBanks = accountJson?.optJSONObject("external_accounts")?.optJSONArray("data")
-                val firstBank = if (extBanks != null && extBanks.length() > 0) extBanks.optJSONObject(0) else null
-                val bankName = firstBank?.optString("bank_name", "")?.ifBlank { null } ?: "ING Bank N.V."
-                val ibanLast4 = firstBank?.optString("last4", "")?.ifBlank { null } ?: "2146"
+                val extBanksArr = accountJson?.optJSONObject("external_accounts")?.optJSONArray("data")
+                val extBanks = parseExternalBanksArray(extBanksArr)
+                val primaryBank = extBanks.firstOrNull { it.defaultForCurrency } ?: extBanks.firstOrNull()
+                val bankName = primaryBank?.bankName ?: "ING Bank N.V."
+                val ibanLast4 = primaryBank?.last4 ?: "2146"
                 val scheduleInterval = accountJson
                     ?.optJSONObject("settings")
                     ?.optJSONObject("payouts")
@@ -461,6 +787,8 @@ class PayoutLiveService(
                     pendingBalanceEur = pendingEur,
                     bankName = bankName,
                     ibanLast4 = ibanLast4,
+                    defaultBankAccountId = primaryBank?.id,
+                    externalBanks = extBanks,
                     scheduleInterval = scheduleInterval,
                     recentPayoutsCount = syncedPayouts.size,
                     lastSyncedAt = now,
@@ -703,6 +1031,28 @@ class PayoutLiveService(
         )
     }
 
+    private fun parseExternalBanksArray(arr: JSONArray?): List<StripeExternalBankAccount> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val list = mutableListOf<StripeExternalBankAccount>()
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            val objType = b.optString("object", "bank_account")
+            if (objType != "bank_account" && b.has("object")) continue
+            val id = b.optString("id", "").ifBlank { continue }
+            list.add(
+                StripeExternalBankAccount(
+                    id = id,
+                    bankName = b.optString("bankName", "").ifBlank { b.optString("bank_name", "ING Bank N.V.") },
+                    last4 = b.optString("last4", "2146"),
+                    currency = b.optString("currency", "eur").uppercase(Locale.US),
+                    defaultForCurrency = b.optBoolean("defaultForCurrency", b.optBoolean("default_for_currency", false)),
+                    status = b.optString("status", "verified")
+                )
+            )
+        }
+        return list
+    }
+
     private fun payoutToFirestoreMap(payout: PayoutEntity): HashMap<String, Any?> {
         return hashMapOf(
             "id" to payout.id,
@@ -725,8 +1075,312 @@ class PayoutLiveService(
             "stripePayoutId" to payout.stripePayoutId,
             "stripeBalanceTxId" to payout.stripeBalanceTxId,
             "stripeArrivalDate" to payout.stripeArrivalDate,
+            "stripeDestinationBankId" to payout.stripeDestinationBankId,
+            "ingTransactionId" to payout.ingTransactionId,
             "providerRail" to payout.providerRail
         )
+    }
+
+    /**
+     * Fetches live ING Bank Open Banking account & EUR balances via Cloud Functions proxy
+     * or direct ING OAuth2 (`/oauth2/token`) + AIS v3 (`/v3/accounts` + `/balances`).
+     */
+    suspend fun fetchLiveIngAccountBalance(userId: String): Result<IngLiveAccountState> =
+        withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
+            val clientId = configuredIngClientId()
+            val clientSecret = configuredIngClientSecret()
+            val configuredIban = BuildConfig.ING_IBAN.ifBlank { "NL43INGB0006372146" }
+
+            // 1. Try Cloud Functions /api/ing/accounts proxy first
+            val backendJson = runCatching {
+                val reqBuilder = Request.Builder()
+                    .url("$backendBaseUrl/api/ing/accounts")
+                    .get()
+                if (clientId != null) reqBuilder.header("x-ing-client-id", clientId)
+                if (clientSecret != null) reqBuilder.header("x-ing-client-secret", clientSecret)
+                if (ingApiBase.isNotBlank()) reqBuilder.header("x-ing-base-url", ingApiBase)
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("ING Proxy HTTP ${resp.code}: $body")
+                    val json = JSONObject(body)
+                    if (!json.optBoolean("configured", false)) return@runCatching null
+                    json
+                }
+            }.getOrNull()
+
+            if (backendJson != null) {
+                val now = System.currentTimeMillis()
+                val latency = (now - startedAt).coerceAtLeast(15L)
+                val isSandbox = backendJson.optString("mode", "sandbox").equals("sandbox", ignoreCase = true)
+                val state = IngLiveAccountState(
+                    isConfigured = true,
+                    isSandbox = isSandbox,
+                    accountId = backendJson.optString("accountId", "").ifBlank { null },
+                    iban = backendJson.optString("iban", configuredIban),
+                    bic = backendJson.optString("bic", "INGBNL2A"),
+                    bankName = backendJson.optString("bankName", "ING Bank N.V."),
+                    currency = backendJson.optString("currency", "EUR"),
+                    bookedBalanceEur = backendJson.optDouble("bookedBalanceEur", 0.0),
+                    availableBalanceEur = backendJson.optDouble("availableBalanceEur", 0.0),
+                    accountsCount = backendJson.optInt("accountsCount", 1),
+                    lastSyncedAt = now,
+                    errorMessage = null,
+                    statusMessage = "ING API Connected via Proxy (${if (isSandbox) "Sandbox" else "Production"} • ${latency}ms)"
+                )
+                _ingAccountState.value = state
+                _gatewayStatus.value = _gatewayStatus.value.copy(
+                    ingConnected = true,
+                    ingModeLabel = if (isSandbox) "ING Sandbox" else "ING Live"
+                )
+                return@withContext Result.success(state)
+            }
+
+            // 2. Direct ING Open Banking REST API
+            if (clientId == null || clientSecret == null) {
+                val state = IngLiveAccountState(
+                    isConfigured = false,
+                    isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
+                    iban = configuredIban,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    errorMessage = null,
+                    statusMessage = "Add ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets for live ING Open Banking"
+                )
+                _ingAccountState.value = state
+                _gatewayStatus.value = _gatewayStatus.value.copy(
+                    ingConnected = false,
+                    ingModeLabel = "ING Setup Needed"
+                )
+                return@withContext Result.success(state)
+            }
+
+            if (IngBankHelpers.requiresMtlsClientCert(ingApiBase) && !hasDirectIngMtlsCert()) {
+                val state = IngLiveAccountState(
+                    isConfigured = false,
+                    isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
+                    iban = configuredIban,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    errorMessage = null,
+                    statusMessage = "Add ING_TLS_CERT_PEM & ING_TLS_KEY_PEM (mTLS) in AI Studio Secrets or connect via backend proxy"
+                )
+                _ingAccountState.value = state
+                _gatewayStatus.value = _gatewayStatus.value.copy(
+                    ingConnected = false,
+                    ingModeLabel = "ING mTLS Needed"
+                )
+                return@withContext Result.success(state)
+            }
+
+            return@withContext try {
+                val accessToken = fetchIngOAuthToken(clientId, clientSecret)
+                val accountsJson = executeIngGet("/v3/accounts", clientId, accessToken)
+                val accountsArr = accountsJson.optJSONArray("accounts") ?: JSONArray()
+                val normTarget = IngBankHelpers.normalizeIban(configuredIban)
+                var chosenAccount: JSONObject? = null
+                for (i in 0 until accountsArr.length()) {
+                    val obj = accountsArr.optJSONObject(i) ?: continue
+                    if (IngBankHelpers.normalizeIban(obj.optString("iban")) == normTarget) {
+                        chosenAccount = obj
+                        break
+                    }
+                    if (chosenAccount == null) chosenAccount = obj
+                }
+
+                if (chosenAccount == null) {
+                    val emptyState = IngLiveAccountState(
+                        isConfigured = true,
+                        isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
+                        iban = configuredIban,
+                        accountsCount = 0,
+                        lastSyncedAt = System.currentTimeMillis(),
+                        statusMessage = "ING OAuth authenticated; 0 accounts returned"
+                    )
+                    _ingAccountState.value = emptyState
+                    _gatewayStatus.value = _gatewayStatus.value.copy(
+                        ingConnected = true,
+                        ingModeLabel = if (emptyState.isSandbox) "ING Sandbox" else "ING Live"
+                    )
+                    return@withContext Result.success(emptyState)
+                }
+
+                val acctId = chosenAccount.optString("resourceId", "").ifBlank {
+                    chosenAccount.optString("id", chosenAccount.optString("iban"))
+                }
+                val encodedId = URLEncoder.encode(acctId, "UTF-8")
+                val balancesJson = executeIngGet("/v3/accounts/$encodedId/balances", clientId, accessToken)
+                val balArr = balancesJson.optJSONArray("balances") ?: JSONArray()
+                val booked = extractIngBalance(balArr, listOf("CLBD", "PRCD"))
+                val available = extractIngBalance(balArr, listOf("ITAV", "XPCD", "CLBD"))
+                val now = System.currentTimeMillis()
+                val latency = (now - startedAt).coerceAtLeast(20L)
+                val isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase)
+
+                val state = IngLiveAccountState(
+                    isConfigured = true,
+                    isSandbox = isSandbox,
+                    accountId = acctId,
+                    iban = chosenAccount.optString("iban", configuredIban),
+                    bic = "INGBNL2A",
+                    bankName = chosenAccount.optString("name", "ING Bank N.V."),
+                    currency = chosenAccount.optString("currency", "EUR"),
+                    bookedBalanceEur = booked,
+                    availableBalanceEur = available,
+                    accountsCount = accountsArr.length(),
+                    lastSyncedAt = now,
+                    errorMessage = null,
+                    statusMessage = "ING Open Banking Connected (${if (isSandbox) "Sandbox" else "Live"} • ${latency}ms)"
+                )
+                _ingAccountState.value = state
+                _gatewayStatus.value = _gatewayStatus.value.copy(
+                    ingConnected = true,
+                    ingModeLabel = if (isSandbox) "ING Sandbox" else "ING Live"
+                )
+                Result.success(state)
+            } catch (e: Exception) {
+                Log.w(TAG, "ING live balance sync warning: ${e.message}")
+                val isMtlsRejection = (e.message ?: "").contains("TLS certificate", ignoreCase = true)
+                val errState = _ingAccountState.value.copy(
+                    isConfigured = !isMtlsRejection,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    errorMessage = if (isMtlsRejection) null else (e.message ?: "ING API request failed"),
+                    statusMessage = if (isMtlsRejection) {
+                        "ING mTLS certificate required: configure ING_TLS_CERT_PEM & ING_TLS_KEY_PEM in Secrets"
+                    } else {
+                        "ING API Error: ${e.message ?: "Unable to reach ING Open Banking"}"
+                    }
+                )
+                _ingAccountState.value = errState
+                _gatewayStatus.value = _gatewayStatus.value.copy(
+                    ingConnected = false,
+                    ingModeLabel = if (isMtlsRejection) "ING mTLS Needed" else "ING Error"
+                )
+                if (isMtlsRejection) Result.success(errState) else Result.failure(e)
+            }
+        }
+
+    private fun fetchIngOAuthToken(clientId: String, clientSecret: String): String {
+        val reqPath = "/oauth2/token"
+        val bodyStr = "grant_type=client_credentials&scope=" +
+            URLEncoder.encode(
+                "payment-accounts:balances:view payment-accounts:transactions:view payment-initiation:sepa-credit-transfers:create",
+                "UTF-8"
+            )
+        val dateStr = IngBankHelpers.httpDateNow()
+        val digest = IngBankHelpers.sha256DigestHeader(bodyStr)
+        val basicCreds = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+        val builder = Request.Builder()
+            .url("${ingApiBase.trimEnd('/')}$reqPath")
+            .header("Accept", "application/json")
+            .header("Authorization", "Basic $basicCreds")
+            .header("Date", dateStr)
+            .header("Digest", digest)
+            .header("X-ING-Client-ID", clientId)
+            .post(bodyStr.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+
+        IngBankHelpers.signRequestIfKeyProvided(
+            method = "POST",
+            reqPath = reqPath,
+            dateHeader = dateStr,
+            digestHeader = digest,
+            clientId = clientId,
+            signingKeyPem = configuredIngSigningKey()
+        )?.let { builder.header("Signature", it) }
+
+        ingHttpClient.newCall(builder.build()).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            val token = json?.optString("access_token", "")?.ifBlank { null }
+            if (!resp.isSuccessful || token == null) {
+                val errMsg = json?.optString("error_description")?.ifBlank { null }
+                    ?: json?.optString("message")?.ifBlank { null }
+                    ?: "ING OAuth HTTP ${resp.code}"
+                throw IllegalStateException(errMsg)
+            }
+            return token
+        }
+    }
+
+    private fun executeIngGet(reqPath: String, clientId: String, accessToken: String): JSONObject {
+        val dateStr = IngBankHelpers.httpDateNow()
+        val digest = IngBankHelpers.sha256DigestHeader("")
+        val builder = Request.Builder()
+            .url("${ingApiBase.trimEnd('/')}$reqPath")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $accessToken")
+            .header("Date", dateStr)
+            .header("Digest", digest)
+            .header("X-ING-Client-ID", clientId)
+            .get()
+
+        IngBankHelpers.signRequestIfKeyProvided(
+            method = "GET",
+            reqPath = reqPath,
+            dateHeader = dateStr,
+            digestHeader = digest,
+            clientId = clientId,
+            signingKeyPem = configuredIngSigningKey()
+        )?.let { builder.header("Signature", it) }
+
+        ingHttpClient.newCall(builder.build()).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (!resp.isSuccessful) {
+                val errMsg = json?.optString("message")?.ifBlank { null } ?: "ING API HTTP ${resp.code}"
+                throw IllegalStateException(errMsg)
+            }
+            return json ?: JSONObject()
+        }
+    }
+
+    private fun executeIngPost(reqPath: String, bodyObj: JSONObject, clientId: String, accessToken: String): JSONObject {
+        val bodyStr = bodyObj.toString()
+        val dateStr = IngBankHelpers.httpDateNow()
+        val digest = IngBankHelpers.sha256DigestHeader(bodyStr)
+        val builder = Request.Builder()
+            .url("${ingApiBase.trimEnd('/')}$reqPath")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $accessToken")
+            .header("Date", dateStr)
+            .header("Digest", digest)
+            .header("X-ING-Client-ID", clientId)
+            .post(bodyStr.toRequestBody("application/json; charset=utf-8".toMediaType()))
+
+        IngBankHelpers.signRequestIfKeyProvided(
+            method = "POST",
+            reqPath = reqPath,
+            dateHeader = dateStr,
+            digestHeader = digest,
+            clientId = clientId,
+            signingKeyPem = configuredIngSigningKey()
+        )?.let { builder.header("Signature", it) }
+
+        ingHttpClient.newCall(builder.build()).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (!resp.isSuccessful) {
+                val tppMsg = json?.optJSONArray("tppMessages")?.optJSONObject(0)?.optString("text")?.ifBlank { null }
+                val errMsg = tppMsg ?: json?.optString("message")?.ifBlank { null } ?: "ING API HTTP ${resp.code}"
+                throw IllegalStateException(errMsg)
+            }
+            return json ?: JSONObject()
+        }
+    }
+
+    private fun extractIngBalance(balances: JSONArray, preferredTypes: List<String>): Double {
+        for (type in preferredTypes) {
+            for (i in 0 until balances.length()) {
+                val b = balances.optJSONObject(i) ?: continue
+                if (b.optString("balanceType").equals(type, ignoreCase = true)) {
+                    val amt = b.optJSONObject("balanceAmount")?.optDouble("amount", Double.NaN)
+                    if (amt != null && !amt.isNaN()) return amt
+                }
+            }
+        }
+        return balances.optJSONObject(0)
+            ?.optJSONObject("balanceAmount")
+            ?.optDouble("amount", 0.0)
+            ?: 0.0
     }
 
     suspend fun initiateLivePayout(userId: String, payout: PayoutEntity): Result<PayoutEntity> =
@@ -734,6 +1388,9 @@ class PayoutLiveService(
             val startedAt = System.currentTimeMillis()
             if (payout.isStripePayout) {
                 return@withContext initiateLiveStripePayout(userId, payout, startedAt)
+            }
+            if (payout.isIngPayout) {
+                return@withContext initiateLiveIngPayout(userId, payout, startedAt)
             }
 
             var finalPayout = payout
@@ -818,6 +1475,173 @@ class PayoutLiveService(
             }
         }
 
+    private suspend fun initiateLiveIngPayout(
+        userId: String,
+        payout: PayoutEntity,
+        startedAt: Long
+    ): Result<PayoutEntity> {
+        val clientId = configuredIngClientId()
+        val clientSecret = configuredIngClientSecret()
+        if (payout.amount <= 0.0) {
+            return Result.failure(IllegalArgumentException("ING transfer amount must be greater than €0.00"))
+        }
+
+        // 1. Try Cloud Functions proxy POST /api/ing/payouts
+        var backendError: String? = null
+        val backendPayout = runCatching {
+            val payload = JSONObject().apply {
+                put("userId", userId)
+                put("ownerName", payout.ownerName)
+                put("amount", payout.amount)
+                put("currency", payout.currency)
+                put("destinationBank", payout.destinationBank)
+                put("destinationIban", payout.destinationIban)
+                put("destinationBic", payout.destinationBic)
+                put("reference", payout.reference)
+            }
+            val reqBuilder = Request.Builder()
+                .url("$backendBaseUrl/api/ing/payouts")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (clientId != null) reqBuilder.header("x-ing-client-id", clientId)
+            if (clientSecret != null) reqBuilder.header("x-ing-client-secret", clientSecret)
+            if (ingApiBase.isNotBlank()) reqBuilder.header("x-ing-base-url", ingApiBase)
+
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    backendError = json?.optString("error")?.ifBlank { null } ?: "ING Gateway HTTP ${resp.code}"
+                    return@runCatching null
+                }
+                val pJson = json?.optJSONObject("payout") ?: return@runCatching null
+                val txId = pJson.optString("ingTransactionId", pJson.optString("id", payout.id))
+                payout.copy(
+                    id = pJson.optString("id", txId),
+                    status = pJson.optString("status", PayoutStatus.PROCESSING.name),
+                    initiatedAt = pJson.optLong("initiatedAt", payout.initiatedAt),
+                    estimatedArrivalAt = pJson.optLong("estimatedArrivalAt", payout.estimatedArrivalAt),
+                    completedAt = if (pJson.isNull("completedAt")) null else pJson.optLong("completedAt"),
+                    notes = pJson.optString("notes", payout.notes),
+                    ingTransactionId = txId,
+                    providerRail = "ING"
+                )
+            }
+        }.getOrNull()
+
+        if (backendPayout != null) {
+            val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(20L)
+            _gatewayStatus.value = _gatewayStatus.value.copy(
+                isConnected = true,
+                ingConnected = true,
+                latencyMs = latency,
+                lastSyncedAt = System.currentTimeMillis(),
+                statusMessage = "ING SEPA ${backendPayout.ingTransactionId ?: backendPayout.id} (${backendPayout.status}) in ${latency}ms"
+            )
+            return Result.success(backendPayout)
+        }
+
+        // 2. Direct ING Open Banking SEPA Credit Transfer
+        if (clientId == null || clientSecret == null) {
+            return Result.failure(
+                IllegalStateException(
+                    backendError ?: "ING Bank credentials are not configured. Set ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets."
+                )
+            )
+        }
+        if (IngBankHelpers.requiresMtlsClientCert(ingApiBase) && !hasDirectIngMtlsCert()) {
+            return Result.failure(
+                IllegalStateException(
+                    backendError ?: "ING Open Banking requires an mTLS TLS certificate (ING_TLS_CERT_PEM & ING_TLS_KEY_PEM in AI Studio Secrets)."
+                )
+            )
+        }
+
+        return try {
+            val accessToken = fetchIngOAuthToken(clientId, clientSecret)
+            val debtorIban = IngBankHelpers.normalizeIban(BuildConfig.ING_IBAN.ifBlank { payout.destinationIban })
+            val creditorIban = IngBankHelpers.normalizeIban(payout.destinationIban)
+            val bodyObj = JSONObject().apply {
+                put(
+                    "instructedAmount",
+                    JSONObject().apply {
+                        put("currency", payout.currency.uppercase(Locale.US))
+                        put("amount", "%.2f".format(Locale.US, payout.amount))
+                    }
+                )
+                put("debtorAccount", JSONObject().put("iban", debtorIban))
+                put("creditorAccount", JSONObject().put("iban", creditorIban))
+                put("creditorName", payout.ownerName)
+                put("remittanceInformationUnstructured", payout.reference.ifBlank { "Owner Draw - Oistars" }.take(140))
+            }
+
+            val ingResp = executeIngPost("/payment-initiation/sepa-credit-transfers", bodyObj, clientId, accessToken)
+            val paymentId = ingResp.optString("paymentId", "").ifBlank {
+                throw IllegalStateException("ING Bank response missing paymentId")
+            }
+            val txStatus = ingResp.optString("transactionStatus", "ACCP")
+            val appStatus = IngBankHelpers.mapIngStatus(txStatus)
+            if (appStatus == PayoutStatus.FAILED) {
+                throw IllegalStateException("ING Bank rejected SEPA transfer ($txStatus)")
+            }
+
+            val now = System.currentTimeMillis()
+            val liveIngPayout = payout.copy(
+                id = paymentId,
+                status = appStatus.name,
+                payoutSpeed = PayoutSpeed.ING_SEPA_INSTANT.name,
+                initiatedAt = now,
+                estimatedArrivalAt = if (appStatus == PayoutStatus.COMPLETED) now else now + 15_000L,
+                completedAt = if (appStatus == PayoutStatus.COMPLETED) now else null,
+                notes = "ING Open Banking SEPA ($paymentId) • Status: $txStatus",
+                ingTransactionId = paymentId,
+                providerRail = "ING"
+            )
+
+            val firestore = db
+            if (firestore != null) {
+                firestore.collection("users")
+                    .document(userId)
+                    .collection("payouts")
+                    .document(liveIngPayout.id)
+                    .set(payoutToFirestoreMap(liveIngPayout), SetOptions.merge())
+                    .await()
+
+                val webhookMap = hashMapOf<String, Any>(
+                    "provider" to "ING_OPEN_BANKING",
+                    "transactionRef" to paymentId,
+                    "amount" to liveIngPayout.amount,
+                    "currency" to liveIngPayout.currency,
+                    "iban" to liveIngPayout.destinationIban,
+                    "status" to if (appStatus == PayoutStatus.COMPLETED) "SETTLED" else "DISPATCHED",
+                    "receivedAt" to now
+                )
+                firestore.collection("users")
+                    .document(userId)
+                    .collection("settlement_webhooks")
+                    .document("WHK-$paymentId")
+                    .set(webhookMap, SetOptions.merge())
+                    .await()
+            }
+
+            val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(25L)
+            _gatewayStatus.value = _gatewayStatus.value.copy(
+                isConnected = true,
+                ingConnected = true,
+                latencyMs = latency,
+                lastSyncedAt = now,
+                statusMessage = "ING SEPA $paymentId ($txStatus) in ${latency}ms"
+            )
+            Result.success(liveIngPayout)
+        } catch (e: Exception) {
+            Log.e(TAG, "ING live payout failed: ${e.message}", e)
+            _ingAccountState.value = _ingAccountState.value.copy(
+                errorMessage = e.message ?: "ING Bank transfer rejected",
+                lastSyncedAt = System.currentTimeMillis()
+            )
+            Result.failure(e)
+        }
+    }
+
     private suspend fun initiateLiveStripePayout(
         userId: String,
         payout: PayoutEntity,
@@ -831,6 +1655,7 @@ class PayoutLiveService(
         }
 
         val stripeMethod = if (payout.payoutSpeed == PayoutSpeed.STRIPE_STANDARD.name) "standard" else "instant"
+        val destinationBankAccountId = payout.stripeDestinationBankId?.trim()?.ifBlank { null }
 
         // 1. Try Cloud Functions proxy first
         var backendErrorMessage: String? = null
@@ -844,6 +1669,7 @@ class PayoutLiveService(
                 put("destinationBank", payout.destinationBank)
                 put("destinationIban", payout.destinationIban)
                 put("destinationBic", payout.destinationBic)
+                if (destinationBankAccountId != null) put("destinationBankAccountId", destinationBankAccountId)
                 put("reference", payout.reference)
                 if (!connectAccountId.isNullOrBlank()) put("connectAccountId", connectAccountId)
             }
@@ -870,6 +1696,7 @@ class PayoutLiveService(
                     stripePayoutId = pJson.optString("stripePayoutId", "").ifBlank { null },
                     stripeBalanceTxId = pJson.optString("stripeBalanceTxId", "").ifBlank { null },
                     stripeArrivalDate = if (pJson.isNull("stripeArrivalDate")) null else pJson.optLong("stripeArrivalDate"),
+                    stripeDestinationBankId = destinationBankAccountId,
                     providerRail = "STRIPE"
                 )
             }
@@ -895,7 +1722,7 @@ class PayoutLiveService(
         }
 
         return try {
-            val form = FormBody.Builder()
+            val formBuilder = FormBody.Builder()
                 .add("amount", amountCents.toString())
                 .add("currency", payout.currency.lowercase(Locale.US))
                 .add("method", stripeMethod)
@@ -906,7 +1733,12 @@ class PayoutLiveService(
                 .add("metadata[destinationBank]", payout.destinationBank)
                 .add("metadata[destinationIban]", payout.destinationIban)
                 .add("metadata[destinationBic]", payout.destinationBic)
-                .build()
+            if (destinationBankAccountId != null &&
+                (destinationBankAccountId.startsWith("ba_") || destinationBankAccountId.startsWith("card_"))
+            ) {
+                formBuilder.add("destination", destinationBankAccountId)
+            }
+            val form = formBuilder.build()
 
             val stripeResponse = executeStripePost("/payouts", form, secretKey, connectAccountId)
             val livePayout = parseStripePayoutObject(
@@ -916,7 +1748,7 @@ class PayoutLiveService(
                 fallbackBank = payout.destinationBank,
                 fallbackIban = payout.destinationIban,
                 fallbackBic = payout.destinationBic
-            )
+            ).copy(stripeDestinationBankId = destinationBankAccountId)
 
             val firestore = db
             if (firestore != null) {
@@ -1120,16 +1952,17 @@ class PayoutLiveService(
                 }
                 val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(15L)
                 val stripeState = _stripeBalanceState.value
+                val ingState = _ingAccountState.value
                 val status = PayoutGatewayStatus(
                     isConnected = true,
-                    gatewayName = gatewayName,
+                    gatewayName = if (backendReachable) "Stripe + ING Open Banking + Cloud Functions" else "Stripe Connect + ING Bank + Wero EPI",
                     latencyMs = latency,
                     lastSyncedAt = System.currentTimeMillis(),
                     activeWebhooksCount = webhookCount,
                     statusMessage = if (backendReachable) {
-                        "Stripe & Cloud Functions Mesh Healthy (${latency}ms)"
+                        "Stripe, ING Open Banking & Cloud Functions Healthy (${latency}ms)"
                     } else {
-                        "Live Cloud Firestore & Stripe REST Ready (${latency}ms)"
+                        "Live Cloud Firestore, Stripe & ING REST Ready (${latency}ms)"
                     },
                     stripeConnected = stripeState.isConfigured && stripeState.errorMessage == null,
                     stripeModeLabel = when {
@@ -1138,7 +1971,14 @@ class PayoutLiveService(
                         stripeState.isLiveMode -> "Stripe Live"
                         else -> "Stripe Test"
                     },
-                    stripeAccountId = stripeState.accountId
+                    stripeAccountId = stripeState.accountId,
+                    ingConnected = ingState.isConfigured && ingState.errorMessage == null,
+                    ingModeLabel = when {
+                        !ingState.isConfigured -> "ING Setup Needed"
+                        ingState.errorMessage != null -> "ING Error"
+                        ingState.isSandbox -> "ING Sandbox"
+                        else -> "ING Live"
+                    }
                 )
                 _gatewayStatus.value = status
                 Result.success(status)
@@ -1155,4 +1995,284 @@ class PayoutLiveService(
                 Result.failure(e)
             }
         }
+
+    /**
+     * Mints a Stripe PaymentIntent (`client_secret`) for customer Store Orders or Invoice payments
+     * via Cloud Functions `/api/stripe/payment-intents` or direct Stripe `/v1/payment_intents`,
+     * pairing with the configured Stripe Publishable Key (`BuildConfig.STRIPE_PUBLISHABLE_KEY`).
+     */
+    suspend fun createCustomerPaymentIntent(
+        userId: String,
+        amount: Double,
+        currency: String = "EUR",
+        description: String,
+        customerEmail: String = "",
+        invoiceId: String = "",
+        orderId: String = ""
+    ): Result<StripePaymentIntentResult> = withContext(Dispatchers.IO) {
+        val amountCents = StripeHelpers.eurosToStripeCents(amount)
+        if (amountCents <= 0L) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Payment amount must be greater than 0.00")
+            )
+        }
+
+        val secretKey = configuredStripeKey()
+        val publishableKey = configuredPublishableKey()
+        val connectAccountId = configuredConnectAccountId()
+        val normalizedCurrency = currency.trim().ifBlank { "EUR" }.lowercase(Locale.US)
+
+        // 1. Try Cloud Functions backend proxy first
+        var backendError: String? = null
+        val backendResult = runCatching {
+            val payload = JSONObject().apply {
+                put("userId", userId)
+                put("amount", amount)
+                put("currency", normalizedCurrency)
+                put("description", description)
+                if (customerEmail.isNotBlank()) put("customerEmail", customerEmail.trim())
+                if (invoiceId.isNotBlank()) put("invoiceId", invoiceId.trim())
+                if (orderId.isNotBlank()) put("orderId", orderId.trim())
+            }
+            val reqBuilder = Request.Builder()
+                .url("$backendBaseUrl/api/stripe/payment-intents")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (secretKey != null) reqBuilder.header("x-stripe-key", secretKey)
+
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    backendError = json?.optString("error")?.ifBlank { null }
+                        ?: "PaymentIntent gateway HTTP ${resp.code}"
+                    return@runCatching null
+                }
+                val clientSecret = json?.optString("clientSecret", "")?.ifBlank { null }
+                    ?: return@runCatching null
+                val piId = json.optString("id", "").ifBlank { clientSecret.substringBefore("_secret_") }
+                val backendPubKey = json.optString("publishableKey", "")
+                    .takeIf { StripeHelpers.isValidPublishableKey(it) }
+                val effectivePubKey = publishableKey ?: backendPubKey
+                val isLive = StripeHelpers.isLivePublishableKey(effectivePubKey) ||
+                    StripeHelpers.isLiveStripeKey(secretKey) ||
+                    json.optString("mode", "").equals("live", ignoreCase = true)
+
+                StripePaymentIntentResult(
+                    paymentIntentId = piId,
+                    clientSecret = clientSecret,
+                    publishableKey = effectivePubKey,
+                    amount = json.optDouble("amount", amount),
+                    currency = json.optString("currency", currency.uppercase(Locale.US)),
+                    status = json.optString("status", "requires_payment_method"),
+                    isLiveMode = isLive,
+                    viaBackendProxy = true
+                )
+            }
+        }.getOrNull()
+
+        if (backendResult != null) {
+            if (backendResult.publishableKey == null) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "STRIPE_PUBLISHABLE_KEY is not configured. Add your pk_live_... key in AI Studio Secrets."
+                    )
+                )
+            }
+            return@withContext Result.success(backendResult)
+        }
+
+        // 2. Fallback to direct Stripe REST POST /v1/payment_intents if STRIPE_SECRET_KEY is configured
+        if (publishableKey == null) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "STRIPE_PUBLISHABLE_KEY is not configured. Add your Stripe publishable key (pk_live_...) in AI Studio Secrets."
+                )
+            )
+        }
+        if (secretKey == null) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    backendError
+                        ?: "Server PaymentIntent backend is unreachable and STRIPE_SECRET_KEY is not set in AI Studio Secrets."
+                )
+            )
+        }
+
+        return@withContext try {
+            val formBuilder = FormBody.Builder()
+                .add("amount", amountCents.toString())
+                .add("currency", normalizedCurrency)
+                .add("automatic_payment_methods[enabled]", "true")
+                .add("description", description.ifBlank { "Oistars Billings Payment" })
+                .add("metadata[userId]", userId)
+            if (customerEmail.isNotBlank()) formBuilder.add("receipt_email", customerEmail.trim())
+            if (invoiceId.isNotBlank()) formBuilder.add("metadata[invoiceId]", invoiceId.trim())
+            if (orderId.isNotBlank()) formBuilder.add("metadata[orderId]", orderId.trim())
+
+            val json = executeStripePost("/payment_intents", formBuilder.build(), secretKey, connectAccountId)
+            val piId = json.optString("id", "").ifBlank {
+                throw IllegalStateException("Stripe response missing PaymentIntent id")
+            }
+            val clientSecret = json.optString("client_secret", "").ifBlank {
+                throw IllegalStateException("Stripe response missing client_secret")
+            }
+
+            Result.success(
+                StripePaymentIntentResult(
+                    paymentIntentId = piId,
+                    clientSecret = clientSecret,
+                    publishableKey = publishableKey,
+                    amount = json.optLong("amount", amountCents) / 100.0,
+                    currency = json.optString("currency", normalizedCurrency).uppercase(Locale.US),
+                    status = json.optString("status", "requires_payment_method"),
+                    isLiveMode = StripeHelpers.isLivePublishableKey(publishableKey) ||
+                        StripeHelpers.isLiveStripeKey(secretKey),
+                    viaBackendProxy = false
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Stripe PaymentIntent creation failed: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Creates a Stripe Hosted Checkout Session (`/api/stripe/checkout-sessions` or direct `/v1/checkout/sessions`).
+     */
+    suspend fun createStripeCheckoutSession(
+        userId: String,
+        amount: Double,
+        currency: String = "EUR",
+        productName: String,
+        customerEmail: String = "",
+        invoiceId: String = "",
+        orderId: String = ""
+    ): Result<StripeCheckoutSessionResult> = withContext(Dispatchers.IO) {
+        val amountCents = StripeHelpers.eurosToStripeCents(amount)
+        if (amountCents <= 0L) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Checkout amount must be greater than 0.00")
+            )
+        }
+
+        val secretKey = configuredStripeKey()
+        val connectAccountId = configuredConnectAccountId()
+        val normalizedCurrency = currency.trim().ifBlank { "EUR" }.lowercase(Locale.US)
+
+        var backendError: String? = null
+        val backendSession = runCatching {
+            val payload = JSONObject().apply {
+                put("userId", userId)
+                put("amount", amount)
+                put("currency", normalizedCurrency)
+                put("productName", productName)
+                if (customerEmail.isNotBlank()) put("customerEmail", customerEmail.trim())
+                if (invoiceId.isNotBlank()) put("invoiceId", invoiceId.trim())
+                if (orderId.isNotBlank()) put("orderId", orderId.trim())
+            }
+            val reqBuilder = Request.Builder()
+                .url("$backendBaseUrl/api/stripe/checkout-sessions")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (secretKey != null) reqBuilder.header("x-stripe-key", secretKey)
+
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    backendError = json?.optString("error")?.ifBlank { null }
+                        ?: "Checkout gateway HTTP ${resp.code}"
+                    return@runCatching null
+                }
+                val url = json?.optString("url", "")?.ifBlank { null } ?: return@runCatching null
+                val sessionId = json.optString("sessionId", "")
+                StripeCheckoutSessionResult(
+                    sessionId = sessionId,
+                    url = url,
+                    amount = json.optDouble("amount", amount),
+                    currency = json.optString("currency", currency.uppercase(Locale.US)),
+                    status = json.optString("status", "open")
+                )
+            }
+        }.getOrNull()
+
+        if (backendSession != null) {
+            return@withContext Result.success(backendSession)
+        }
+
+        if (secretKey == null) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    backendError ?: "STRIPE_SECRET_KEY is not configured in AI Studio Secrets."
+                )
+            )
+        }
+
+        return@withContext try {
+            val formBuilder = FormBody.Builder()
+                .add("mode", "payment")
+                .add("success_url", "https://oistars.billings/checkout/success?session_id={CHECKOUT_SESSION_ID}")
+                .add("cancel_url", "https://oistars.billings/checkout/cancel")
+                .add("line_items[0][quantity]", "1")
+                .add("line_items[0][price_data][currency]", normalizedCurrency)
+                .add("line_items[0][price_data][unit_amount]", amountCents.toString())
+                .add("line_items[0][price_data][product_data][name]", productName.ifBlank { "Oistars Billings Order" })
+                .add("metadata[userId]", userId)
+            if (customerEmail.isNotBlank()) formBuilder.add("customer_email", customerEmail.trim())
+            if (invoiceId.isNotBlank()) formBuilder.add("metadata[invoiceId]", invoiceId.trim())
+            if (orderId.isNotBlank()) formBuilder.add("metadata[orderId]", orderId.trim())
+
+            val json = executeStripePost("/checkout/sessions", formBuilder.build(), secretKey, connectAccountId)
+            val url = json.optString("url", "").ifBlank {
+                throw IllegalStateException("Stripe response missing checkout url")
+            }
+            Result.success(
+                StripeCheckoutSessionResult(
+                    sessionId = json.optString("id", ""),
+                    url = url,
+                    amount = amount,
+                    currency = normalizedCurrency.uppercase(Locale.US),
+                    status = json.optString("status", "open")
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Stripe Checkout session creation failed: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Records a completed Stripe PaymentSheet customer settlement into Firestore settlement_webhooks.
+     */
+    suspend fun recordCustomerStripePaymentWebhook(
+        userId: String,
+        paymentIntentId: String,
+        amount: Double,
+        currency: String = "EUR",
+        reference: String = ""
+    ) = withContext(Dispatchers.IO) {
+        val firestore = db ?: return@withContext
+        runCatching {
+            val now = System.currentTimeMillis()
+            firestore.collection("users")
+                .document(userId)
+                .collection("settlement_webhooks")
+                .document("WHK-PI-$paymentIntentId")
+                .set(
+                    mapOf(
+                        "provider" to "STRIPE_PAYMENT_SHEET",
+                        "transactionRef" to paymentIntentId,
+                        "amount" to amount,
+                        "currency" to currency.uppercase(Locale.US),
+                        "iban" to "NL43 INGB 0006 3721 46",
+                        "status" to "SETTLED",
+                        "reference" to reference,
+                        "receivedAt" to now
+                    ),
+                    SetOptions.merge()
+                )
+                .await()
+        }.onFailure { e ->
+            Log.w(TAG, "Customer payment webhook log skipped: ${e.message}")
+        }
+    }
 }
