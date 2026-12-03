@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  FROZEN
+}
+
+enum Currency {
+  EUR
+  USD
+  GBP
+}
+
+enum EntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum TransactionType {
+  TOP_UP
+  INTERNAL_TRANSFER
+  CARD_SPEND
+  SYSTEM_SEED
+}
+
+enum TransactionStatus {
+  PENDING
+  POSTED
+  FAILED
+  FLAGGED
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  passwordHash        String
+  fullName            String
+  role                Role      @default(CUSTOMER)
+  isSystem            Boolean   @default(false)
+  preferredLocale     String    @default("en")
+  theme               String    @default("light")
+  totpSecretEnc        String?
+  totpPendingSecretEnc String?
+  totpEnabled          Boolean   @default(false)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  isFrozen            Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  sessions           Session[]
+  accounts           BankAccount[]
+  virtualCards       VirtualCard[]
+  initiatedTxs       LedgerTransaction[] @relation("TxInitiator")
+  actorAuditLogs     AuditLog[]          @relation("AuditActor")
+  targetAuditLogs    AuditLog[]          @relation("AuditTarget")
+
+  @@index([email])
+  @@index([role, isFrozen])
+}
+
+model Session {
+  id                String   @id @default(cuid())
+  userId            String
+  tokenHash         String   @unique
+  twoFactorVerified Boolean  @default(false)
+  lastStepUpAt      DateTime?
+  ipAddress         String?
+  userAgent         String?
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model BankAccount {
+  id           String        @id @default(cuid())
+  userId       String
+  iban         String        @unique
+  currency     Currency
+  balanceMinor BigInt        @default(0)
+  status       AccountStatus @default(ACTIVE)
+  isPrimary    Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  virtualCards    VirtualCard[]
+  ledgerEntries   LedgerEntry[]
+  outgoingTxs     LedgerTransaction[] @relation("FromAccount")
+  incomingTxs     LedgerTransaction[] @relation("ToAccount")
+
+  @@unique([userId, currency])
+  @@index([iban])
+}
+
+model LedgerTransaction {
+  id                    String            @id @default(cuid())
+  idempotencyKey        String            @unique
+  type                  TransactionType
+  status                TransactionStatus @default(POSTED)
+  currency              Currency
+  amountMinor           BigInt
+  description           String
+  fromAccountId         String?
+  toAccountId           String?
+  stripeSessionId       String?           @unique
+  stripePaymentIntentId String?           @unique
+  flaggedReason         String?
+  createdByUserId       String
+  createdAt             DateTime          @default(now())
+
+  fromAccount   BankAccount?  @relation("FromAccount", fields: [fromAccountId], references: [id], onDelete: Restrict)
+  toAccount     BankAccount?  @relation("ToAccount", fields: [toAccountId], references: [id], onDelete: Restrict)
+  createdByUser User          @relation("TxInitiator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  entries       LedgerEntry[]
+
+  @@index([createdByUserId, createdAt])
+  @@index([fromAccountId, createdAt])
+  @@index([toAccountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model LedgerEntry {
+  id                String         @id @default(cuid())
+  transactionId     String
+  accountId         String
+  direction         EntryDirection
+  amountMinor       BigInt
+  currency          Currency
+  balanceAfterMinor BigInt
+  createdAt         DateTime       @default(now())
+
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  account     BankAccount       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@index([transactionId])
+}
+
+model VirtualCard {
+  id                  String   @id @default(cuid())
+  userId              String
+  accountId           String
+  last4               String
+  brand               String   @default("VISA_DEMO")
+  expiryMonth         Int
+  expiryYear          Int
+  isFrozen            Boolean  @default(false)
+  monthlyLimitMinor   BigInt   @default(250000)
+  spentThisMonthMinor BigInt   @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account BankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([accountId])
+}
+
+model StripeWebhookEvent {
+  id          String   @id
+  type        String
+  payloadHash String
+  processedAt DateTime @default(now())
+
+  @@index([processedAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorUserId  String?
+  targetUserId String?
+  action       String
+  entityType   String
+  entityId     String?
+  metadata     Json     @default("{}")
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  actor  User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  target User? @relation("AuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}

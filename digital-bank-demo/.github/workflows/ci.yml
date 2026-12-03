@@ -1,0 +1,72 @@
+name: Digital Bank Demo CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['digital-bank-demo/**']
+  pull_request:
+    paths: ['digital-bank-demo/**']
+
+defaults:
+  run:
+    working-directory: digital-bank-demo
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bank_demo
+          POSTGRES_PASSWORD: bank_demo_ci_password
+          POSTGRES_DB: digital_bank_demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://bank_demo:bank_demo_ci_password@127.0.0.1:5432/digital_bank_demo
+      APP_ORIGIN: http://127.0.0.1:3000
+      SESSION_SECRET: ci-only-session-secret-must-be-at-least-32-chars
+      TOTP_ENCRYPTION_KEY: ci-only-totp-encryption-key-at-least-32-chars
+      STRIPE_SECRET_KEY: sk_test_ci_placeholder_key
+      STRIPE_WEBHOOK_SECRET: whsec_test_e2e_secret
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: digital-bank-demo/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client and deploy migrations
+        run: |
+          npx prisma generate
+          npx prisma migrate deploy
+          npm run prisma:seed
+
+      - name: Lint, format check, and TypeScript check
+        run: |
+          npm run lint
+          npm run format
+          npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Next.js production bundle
+        run: npm run build
+
+      - name: Install Playwright Chromium & run E2E test
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
