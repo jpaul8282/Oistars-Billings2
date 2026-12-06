@@ -8,6 +8,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -90,6 +91,9 @@ class FirebaseAuthManager(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoCredentialException) {
+            Log.d(TAG, "No saved Google credentials available for auto sign-in: ${e.message}")
+            Result.success(null)
         } catch (e: Exception) {
             Log.d(TAG, "Silent auto sign-in unavailable: ${e.message}")
             Result.success(null)
@@ -134,6 +138,9 @@ class FirebaseAuthManager(
             throw e
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Result.failure(e)
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
             Result.failure(e)
         } catch (e: GetCredentialException) {
             Log.e(TAG, "Credential Manager error during Google Sign-In: ${e.message}", e)
