@@ -708,7 +708,7 @@ app.post("/api/stripe/payment-intents", async (req, res) => {
       stripeKey
     );
 
-    const rawPublishable = (process.env.STRIPE_PUBLISHABLE_KEY || "").trim();
+    const rawPublishable = (process.env.STRIPE_FITTRACK_BILLING || process.env.STRIPE_PUBLISHABLE_KEY || "").trim();
     const publishableKey = rawPublishable.startsWith("pk_") && !rawPublishable.includes("PLACEHOLDER")
       ? rawPublishable
       : null;

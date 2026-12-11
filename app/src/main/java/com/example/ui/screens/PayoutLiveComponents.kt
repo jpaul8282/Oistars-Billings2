@@ -218,8 +218,10 @@ fun LiveStripeConnectCard(
         else -> OceanBlue
     }
     val modeBadgeText = when {
-        !stripeState.isConfigured -> "KEY REQUIRED"
         stripeState.errorMessage != null -> "API ERROR"
+        !stripeState.isConfigured && stripeState.publishableKeyConfigured ->
+            if (stripeState.isLiveMode) "FITTRACK LIVE" else "FITTRACK READY"
+        !stripeState.isConfigured -> "KEY REQUIRED"
         stripeState.isLiveMode -> "LIVE MODE"
         else -> "TEST MODE"
     }
@@ -281,7 +283,11 @@ fun LiveStripeConnectCard(
                         }
                         Text(
                             text = stripeState.accountId?.let { "Account: $it" }
-                                ?: "api.stripe.com/v1/payouts • EUR Rail",
+                                ?: if (stripeState.publishableKeyConfigured) {
+                                    "${stripeState.destinationLabel}: ${stripeState.maskedPublishableKey}"
+                                } else {
+                                    "api.stripe.com/v1/payouts • EUR Rail"
+                                },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -449,12 +455,20 @@ fun LiveStripeConnectCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Stripe API Key Not Configured",
+                                text = if (stripeState.publishableKeyConfigured) {
+                                    "${stripeState.destinationLabel} Ready (${stripeState.maskedPublishableKey})"
+                                } else {
+                                    "Stripe API Key Not Configured"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = "Set STRIPE_SECRET_KEY (and optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live Stripe EUR balances and dispatch real payouts.",
+                                text = if (stripeState.publishableKeyConfigured) {
+                                    "Publishable destination active. Set STRIPE_SECRET_KEY (and optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live EUR balances and dispatch payouts."
+                                } else {
+                                    "Set STRIPE_FITTRACK_BILLING and STRIPE_SECRET_KEY (plus optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live Stripe EUR balances and dispatch real payouts."
+                                },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 15.sp

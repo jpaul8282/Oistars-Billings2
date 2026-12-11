@@ -1231,7 +1231,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
                 if (pubKey.isNullOrBlank()) {
                     _userFeedbackMessage.value =
-                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                        "Stripe Publishable Key not configured. Add STRIPE_FITTRACK_BILLING or STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
                     return@onSuccess
                 }
                 runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
@@ -1281,7 +1281,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
                 if (pubKey.isNullOrBlank()) {
                     _userFeedbackMessage.value =
-                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                        "Stripe Publishable Key not configured. Add STRIPE_FITTRACK_BILLING or STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
                     return@onSuccess
                 }
                 runCatching { PaymentConfiguration.init(getApplication(), pubKey) }

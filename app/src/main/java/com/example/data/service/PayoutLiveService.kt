@@ -257,6 +257,9 @@ data class StripeLiveBalanceState(
     val recentPayoutsCount: Int = 0,
     val lastSyncedAt: Long = 0L,
     val errorMessage: String? = null,
+    val destinationLabel: String = "STRIPE_FITTRACK_BILLING",
+    val publishableKeyConfigured: Boolean = false,
+    val maskedPublishableKey: String = "Not Configured",
     val statusMessage: String = "Configure STRIPE_SECRET_KEY in AI Studio Secrets for live Stripe balance & payouts"
 )
 
@@ -266,7 +269,8 @@ data class StripePublishableConfigState(
     val isLiveMode: Boolean = false,
     val maskedPublishableKey: String = "Not Configured",
     val modeLabel: String = "Key Setup Needed",
-    val statusMessage: String = "Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets to enable Stripe PaymentSheet"
+    val destinationLabel: String = "STRIPE_FITTRACK_BILLING",
+    val statusMessage: String = "Add STRIPE_FITTRACK_BILLING (or STRIPE_PUBLISHABLE_KEY) in AI Studio Secrets to enable Stripe PaymentSheet"
 )
 
 data class StripePaymentIntentResult(
@@ -381,11 +385,20 @@ class PayoutLiveService(
     val gatewayStatus: StateFlow<PayoutGatewayStatus> = _gatewayStatus.asStateFlow()
 
     private val _stripeBalanceState = MutableStateFlow(
-        StripeLiveBalanceState(
-            isConfigured = StripeHelpers.isValidStripeSecretKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY),
-            isLiveMode = StripeHelpers.isLiveStripeKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY),
-            accountId = StripeHelpers.validConnectAccountId(connectAccountOverride ?: BuildConfig.STRIPE_CONNECT_ACCOUNT_ID)
-        )
+        run {
+            val pubKey = configuredPublishableKey()
+            val secretValid = StripeHelpers.isValidStripeSecretKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY)
+            val liveMode = StripeHelpers.isLiveStripeKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY) ||
+                StripeHelpers.isLivePublishableKey(pubKey)
+            StripeLiveBalanceState(
+                isConfigured = secretValid,
+                isLiveMode = liveMode,
+                accountId = StripeHelpers.validConnectAccountId(connectAccountOverride ?: BuildConfig.STRIPE_CONNECT_ACCOUNT_ID),
+                destinationLabel = configuredStripeDestinationLabel(),
+                publishableKeyConfigured = pubKey != null,
+                maskedPublishableKey = StripeHelpers.maskPublishableKey(pubKey)
+            )
+        }
     )
     val stripeBalanceState: StateFlow<StripeLiveBalanceState> = _stripeBalanceState.asStateFlow()
 
@@ -409,14 +422,34 @@ class PayoutLiveService(
         return if (StripeHelpers.isValidStripeSecretKey(key)) key.trim() else null
     }
 
+    private fun configuredStripeDestinationLabel(): String {
+        if (stripePublishableKeyOverride != null) return "STRIPE_PUBLISHABLE_KEY"
+        return if (StripeHelpers.isValidPublishableKey(BuildConfig.STRIPE_FITTRACK_BILLING)) {
+            "STRIPE_FITTRACK_BILLING"
+        } else {
+            "STRIPE_PUBLISHABLE_KEY"
+        }
+    }
+
     fun configuredPublishableKey(): String? {
-        val key = stripePublishableKeyOverride ?: BuildConfig.STRIPE_PUBLISHABLE_KEY
-        return if (StripeHelpers.isValidPublishableKey(key)) key.trim() else null
+        if (stripePublishableKeyOverride != null) {
+            return if (StripeHelpers.isValidPublishableKey(stripePublishableKeyOverride)) {
+                stripePublishableKeyOverride.trim()
+            } else {
+                null
+            }
+        }
+        val candidates = listOf(
+            BuildConfig.STRIPE_FITTRACK_BILLING,
+            BuildConfig.STRIPE_PUBLISHABLE_KEY
+        )
+        return candidates.firstOrNull { StripeHelpers.isValidPublishableKey(it) }?.trim()
     }
 
     private fun buildPublishableConfigState(): StripePublishableConfigState {
-        val rawPub = stripePublishableKeyOverride ?: BuildConfig.STRIPE_PUBLISHABLE_KEY
-        val pubValid = StripeHelpers.isValidPublishableKey(rawPub)
+        val rawPub = configuredPublishableKey()
+        val destLabel = configuredStripeDestinationLabel()
+        val pubValid = rawPub != null
         val secretValid = StripeHelpers.isValidStripeSecretKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY)
         val liveMode = StripeHelpers.isLivePublishableKey(rawPub) ||
             StripeHelpers.isLiveStripeKey(stripeKeyOverride ?: BuildConfig.STRIPE_SECRET_KEY)
@@ -429,11 +462,11 @@ class PayoutLiveService(
         }
         val statusMsg = when {
             pubValid && secretValid ->
-                "Stripe PaymentSheet ready ($masked · ${if (liveMode) "Live" else "Test"} Mode)"
+                "$destLabel ready ($masked · ${if (liveMode) "Live" else "Test"} Mode)"
             pubValid ->
-                "Publishable key ready ($masked). Server/secret key required to mint PaymentIntents."
+                "$destLabel configured ($masked). Set STRIPE_SECRET_KEY in AI Studio Secrets for live payouts & PaymentIntents."
             else ->
-                "Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets to initialize Stripe PaymentSheet."
+                "Add STRIPE_FITTRACK_BILLING (or STRIPE_PUBLISHABLE_KEY) in AI Studio Secrets to initialize Stripe."
         }
         return StripePublishableConfigState(
             isPublishableConfigured = pubValid,
@@ -441,6 +474,7 @@ class PayoutLiveService(
             isLiveMode = liveMode,
             maskedPublishableKey = masked,
             modeLabel = modeLabel,
+            destinationLabel = destLabel,
             statusMessage = statusMsg
         )
     }
@@ -665,6 +699,10 @@ class PayoutLiveService(
             val secretKey = configuredStripeKey()
             val connectAccountId = configuredConnectAccountId()
 
+            val pubKey = configuredPublishableKey()
+            val destLabel = configuredStripeDestinationLabel()
+            val maskedPub = StripeHelpers.maskPublishableKey(pubKey)
+
             // 1. Try Cloud Functions proxy first (keeps server-side key preferred when backend is running)
             val backendResult = runCatching {
                 val reqBuilder = Request.Builder()
@@ -710,6 +748,9 @@ class PayoutLiveService(
                     recentPayoutsCount = fetchedPayouts.size,
                     lastSyncedAt = now,
                     errorMessage = null,
+                    destinationLabel = destLabel,
+                    publishableKeyConfigured = pubKey != null,
+                    maskedPublishableKey = maskedPub,
                     statusMessage = "Connected via Cloud Functions Proxy (${if (isLive) "Live" else "Test"} • ${latency}ms)"
                 )
                 updateGatewayStripeBadge(
@@ -722,19 +763,26 @@ class PayoutLiveService(
 
             // 2. Fallback to direct Stripe REST API using BuildConfig.STRIPE_SECRET_KEY
             if (secretKey == null) {
-                val msg = "Add STRIPE_SECRET_KEY in the AI Studio Secrets panel to enable live Stripe Connect payouts."
+                val msg = if (pubKey != null) {
+                    "$destLabel configured ($maskedPub). Add STRIPE_SECRET_KEY in AI Studio Secrets for live balances & payouts."
+                } else {
+                    "Add STRIPE_FITTRACK_BILLING & STRIPE_SECRET_KEY in the AI Studio Secrets panel for live Stripe Connect payouts."
+                }
                 _stripeBalanceState.value = StripeLiveBalanceState(
                     isConfigured = false,
-                    isLiveMode = false,
+                    isLiveMode = StripeHelpers.isLivePublishableKey(pubKey),
                     accountId = connectAccountId,
                     payoutsEnabled = false,
                     lastSyncedAt = System.currentTimeMillis(),
                     errorMessage = null,
+                    destinationLabel = destLabel,
+                    publishableKeyConfigured = pubKey != null,
+                    maskedPublishableKey = maskedPub,
                     statusMessage = msg
                 )
                 updateGatewayStripeBadge(
                     connected = false,
-                    modeLabel = "Stripe Setup Needed",
+                    modeLabel = if (pubKey != null) "$destLabel Ready" else "Stripe Setup Needed",
                     accountId = connectAccountId
                 )
                 return@withContext Result.success(emptyList())
@@ -793,6 +841,9 @@ class PayoutLiveService(
                     recentPayoutsCount = syncedPayouts.size,
                     lastSyncedAt = now,
                     errorMessage = null,
+                    destinationLabel = destLabel,
+                    publishableKeyConfigured = pubKey != null,
+                    maskedPublishableKey = maskedPub,
                     statusMessage = "Stripe REST API Connected (${if (isLive) "Live" else "Test Mode"} • ${latency}ms)"
                 )
                 updateGatewayStripeBadge(
@@ -1733,6 +1784,7 @@ class PayoutLiveService(
                 .add("metadata[destinationBank]", payout.destinationBank)
                 .add("metadata[destinationIban]", payout.destinationIban)
                 .add("metadata[destinationBic]", payout.destinationBic)
+                .add("metadata[payoutDestinationKey]", configuredStripeDestinationLabel())
             if (destinationBankAccountId != null &&
                 (destinationBankAccountId.startsWith("ba_") || destinationBankAccountId.startsWith("card_"))
             ) {
