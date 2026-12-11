@@ -26,6 +26,7 @@
 -keep class com.example.data.local.** { *; }
 -keep class com.example.data.model.** { *; }
 -keep class com.oistars.billings.** { *; }
+-keep class com.oistars.oistarsbillings2.** { *; }
 -keep class com.example.ui.viewmodel.** { *; }
 
 # ------------------------------------------------------------------------------
