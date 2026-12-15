@@ -2,6 +2,7 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 import java.awt.AWTEvent
 import java.awt.EventQueue
 import java.awt.Toolkit
+import java.io.File
 import javax.swing.SwingUtilities
 
 plugins {
@@ -56,8 +57,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
-      isShrinkResources = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfigs.findByName("release")?.let { signingConfig = it }
     }
@@ -90,10 +91,24 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.addAll(
+    listOf(
+      "FIREBASE_APPCHECK_DEBUG_TOKEN",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_CONNECT_ACCOUNT_ID",
+      "STRIPE_WEBHOOK_SECRET",
+      "WERO_WEBHOOK_SECRET",
+      "ING_CLIENT_ID",
+      "ING_CLIENT_SECRET",
+      "ING_SIGNING_KEY_PEM",
+      "ING_TLS_CERT_PEM",
+      "ING_TLS_KEY_PEM",
+      "GEMINI_API_KEY"
+    )
+  )
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.ERROR }
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
@@ -182,3 +197,30 @@ tasks.withType<com.google.devtools.ksp.gradle.KspAATask>().configureEach {
     }
   }
 }
+
+val verifyReleaseSigning by tasks.registering {
+  val envKeystorePath = providers.environmentVariable("KEYSTORE_PATH")
+  val envStorePassword = providers.environmentVariable("STORE_PASSWORD")
+  val envKeyPassword = providers.environmentVariable("KEY_PASSWORD")
+  doLast {
+    val keystorePath = envKeystorePath.orNull
+    val storePassword = envStorePassword.orNull
+    val keyPassword = envKeyPassword.orNull
+    if (keystorePath.isNullOrBlank() || storePassword.isNullOrBlank() || keyPassword.isNullOrBlank()) {
+      throw GradleException(
+        "Release signing credentials missing. Provide KEYSTORE_PATH, STORE_PASSWORD, and KEY_PASSWORD via GitHub Actions Secrets or CI environment before packaging release builds."
+      )
+    }
+    val keystoreFile = File(keystorePath)
+    if (!keystoreFile.exists()) {
+      throw GradleException("Release keystore file does not exist at KEYSTORE_PATH: $keystorePath")
+    }
+  }
+}
+
+tasks.configureEach {
+  if (name in setOf("packageRelease", "packageReleaseBundle", "assembleRelease", "bundleRelease", "signReleaseBundle", "signReleaseApk")) {
+    dependsOn(verifyReleaseSigning)
+  }
+}
+

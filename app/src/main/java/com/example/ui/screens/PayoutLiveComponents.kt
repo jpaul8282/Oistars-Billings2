@@ -286,7 +286,7 @@ fun LiveStripeConnectCard(
                                 ?: if (stripeState.publishableKeyConfigured) {
                                     "${stripeState.destinationLabel}: ${stripeState.maskedPublishableKey}"
                                 } else {
-                                    "api.stripe.com/v1/payouts • EUR Rail"
+                                    "Authenticated Backend • Stripe EUR Rail"
                                 },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -465,9 +465,9 @@ fun LiveStripeConnectCard(
                             )
                             Text(
                                 text = if (stripeState.publishableKeyConfigured) {
-                                    "Publishable destination active. Set STRIPE_SECRET_KEY (and optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live EUR balances and dispatch payouts."
+                                    "Publishable destination active. Set STRIPE_SECRET_KEY on Cloud Functions backend (and sign in with Firebase) to load live EUR balances and dispatch payouts."
                                 } else {
-                                    "Set STRIPE_FITTRACK_BILLING and STRIPE_SECRET_KEY (plus optional STRIPE_CONNECT_ACCOUNT_ID) in the AI Studio Secrets panel to load live Stripe EUR balances and dispatch real payouts."
+                                    "Set STRIPE_FITTRACK_BILLING in Secrets and configure STRIPE_SECRET_KEY on the authenticated Cloud Functions backend to load live Stripe balances and payouts."
                                 },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -722,7 +722,7 @@ fun LiveIngBankConnectCard(
                                 text = if (isMtlsMessage) {
                                     ingState.statusMessage
                                 } else {
-                                    "Set ING_CLIENT_ID & ING_CLIENT_SECRET (plus ING_TLS_CERT_PEM & ING_TLS_KEY_PEM) in the AI Studio Secrets panel to read live ING NL43 balance and initiate direct SEPA transfers."
+                                    "Configure ING_CLIENT_ID, ING_CLIENT_SECRET, and mTLS PEM certificates on the authenticated Cloud Functions backend to read live ING NL43 balances and initiate direct SEPA transfers."
                                 },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1207,9 +1207,9 @@ fun RequestPayoutDialog(
                     isError = !isAmountValid && amountInput.isNotBlank(),
                     supportingText = {
                         if (isStripeSpeed && !stripeConfigured) {
-                            Text("Add STRIPE_SECRET_KEY in AI Studio Secrets for Stripe payouts", color = StatusPending)
+                            Text("Configure STRIPE_SECRET_KEY on backend functions for Stripe payouts", color = StatusPending)
                         } else if (isIngSpeed && !ingConfigured) {
-                            Text("Add ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets for ING transfers", color = StatusPending)
+                            Text("Configure ING credentials on backend functions for ING transfers", color = StatusPending)
                         } else if (enteredAmount > maxWithdrawable) {
                             Text("Amount exceeds available balance", color = StatusOverdue)
                         } else if (enteredAmount <= 0 && amountInput.isNotBlank()) {

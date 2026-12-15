@@ -18,6 +18,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.oistars.billings.BuildConfig
 import com.oistars.billings.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -92,10 +93,10 @@ class FirebaseAuthManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: NoCredentialException) {
-            Log.d(TAG, "No saved Google credentials available for auto sign-in: ${e.message}")
+            if (BuildConfig.DEBUG) Log.d(TAG, "No saved Google credentials available for auto sign-in: ${e.message}")
             Result.success(null)
         } catch (e: Exception) {
-            Log.d(TAG, "Silent auto sign-in unavailable: ${e.message}")
+            if (BuildConfig.DEBUG) Log.d(TAG, "Silent auto sign-in unavailable: ${e.message}")
             Result.success(null)
         }
     }
@@ -137,16 +138,16 @@ class FirebaseAuthManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             Result.failure(e)
         } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
             Result.failure(e)
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager error during Google Sign-In: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.e(TAG, "Credential Manager error during Google Sign-In: ${e.message}", e)
             Result.failure(e)
         } catch (e: Exception) {
-            Log.e(TAG, "Unexpected error during Google Sign-In: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.e(TAG, "Unexpected error during Google Sign-In: ${e.message}", e)
             Result.failure(e)
         }
     }
@@ -179,7 +180,7 @@ class FirebaseAuthManager(
             try {
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                if (BuildConfig.DEBUG) Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
                 auth.signOut()
             }

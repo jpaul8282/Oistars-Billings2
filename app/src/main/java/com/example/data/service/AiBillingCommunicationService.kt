@@ -2,7 +2,10 @@ package com.example.data.service
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
+import com.oistars.billings.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -64,70 +67,75 @@ data class InvoiceCommunicationResult(
 )
 
 /**
- * Service invoking the server-side Genkit Cloud Function / API endpoint
- * to generate customer notes and invoice communications without leaking
- * the Gemini API key into the client APK.
+ * Service invoking the server-side authenticated Genkit Cloud Function endpoint
+ * to generate customer notes and invoice communications without bundling
+ * any Gemini API key into the client APK.
  */
-class AiBillingCommunicationService(private val context: Context) {
+class AiBillingCommunicationService(
+    private val context: Context,
+    private val backendBaseUrl: String = BuildConfig.BACKEND_BASE_URL.ifBlank { "http://10.0.2.2:5001" },
+    private val authTokenProvider: suspend () -> String? = {
+        runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+    }
+) {
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    // Default local backend endpoint (Android emulator host mapping or configurable endpoint)
-    private val backendBaseUrl = "http://10.0.2.2:5001"
-
     suspend fun generateCommunication(request: InvoiceCommunicationRequest): InvoiceCommunicationResult =
         withContext(Dispatchers.IO) {
             try {
-                // 1. Attempt server-side Genkit Cloud Function REST endpoint
-                val jsonPayload = JSONObject().apply {
-                    put("clientName", request.clientName)
-                    put("invoiceId", request.invoiceId)
-                    put("amount", request.amount)
-                    put("currency", request.currency)
-                    put("dueDate", request.dueDate)
-                    put("tone", request.tone.key)
-                    put("customInstructions", request.customInstructions)
-                }
+                val token = authTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
+                if (token != null) {
+                    val jsonPayload = JSONObject().apply {
+                        put("clientName", request.clientName)
+                        put("invoiceId", request.invoiceId)
+                        put("amount", request.amount)
+                        put("currency", request.currency)
+                        put("dueDate", request.dueDate)
+                        put("tone", request.tone.key)
+                        put("customInstructions", request.customInstructions)
+                    }
 
-                val mediaType = "application/json; charset=utf-8".toMediaType()
-                val body = jsonPayload.toString().toRequestBody(mediaType)
-                val httpRequest = Request.Builder()
-                    .url("$backendBaseUrl/api/ai/invoice-communication")
-                    .post(body)
-                    .build()
+                    val mediaType = "application/json; charset=utf-8".toMediaType()
+                    val body = jsonPayload.toString().toRequestBody(mediaType)
+                    val httpRequest = Request.Builder()
+                        .url("${backendBaseUrl.trimEnd('/')}/api/ai/invoice-communication")
+                        .header("Authorization", "Bearer $token")
+                        .post(body)
+                        .build()
 
-                val response = httpClient.newCall(httpRequest).execute()
-                if (response.isSuccessful) {
-                    val responseBody = response.body?.string().orEmpty()
-                    val jsonResponse = JSONObject(responseBody)
-                    val subject = jsonResponse.optString("subject", "Invoice ${request.invoiceId}")
-                    val text = jsonResponse.optString("communicationText", "")
-                    val source = jsonResponse.optString("source", "genkit_server")
+                    httpClient.newCall(httpRequest).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val responseBody = response.body?.string().orEmpty()
+                            val jsonResponse = JSONObject(responseBody)
+                            val subject = jsonResponse.optString("subject", "Invoice ${request.invoiceId}")
+                            val text = jsonResponse.optString("communicationText", "")
+                            val source = jsonResponse.optString("source", "genkit_server")
 
-                    if (text.isNotBlank()) {
-                        return@withContext InvoiceCommunicationResult(
-                            success = true,
-                            subject = subject,
-                            communicationText = text,
-                            tone = request.tone.key,
-                            source = source
-                        )
+                            if (text.isNotBlank()) {
+                                return@withContext InvoiceCommunicationResult(
+                                    success = true,
+                                    subject = subject,
+                                    communicationText = text,
+                                    tone = request.tone.key,
+                                    source = source
+                                )
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
-                Log.d(TAG, "Server endpoint unreachable, falling back to local template engine: ${e.message}")
+                if (BuildConfig.DEBUG) Log.d(TAG, "Server endpoint unreachable, falling back to local template engine: ${e.message}")
             }
 
-            // 2. High-quality deterministic fallback template generation
             generateDeterministicTemplate(request)
         }
 
-    /**
-     * Context-aware deterministic template generator for offline or prototype fallback.
-     */
     fun generateDeterministicTemplate(request: InvoiceCommunicationRequest): InvoiceCommunicationResult {
         val client = request.clientName.ifBlank { "Valued Client" }
         val inv = request.invoiceId.ifBlank { "INV-NEW" }

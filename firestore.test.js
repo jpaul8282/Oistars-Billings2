@@ -353,3 +353,61 @@ test("Cross-user isolation and schema validation: Bob cannot read/write Alice da
   );
   await assertFails(bobDb.collection("products").doc("PROD-CLOUD-HOST").delete());
 });
+
+test("Server-managed payout_audit_logs are owner-read-only and payout_idempotency is closed to clients", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx
+      .firestore()
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("payout_audit_logs")
+      .doc("LOG-1")
+      .set({
+        id: "LOG-1",
+        actorUid: ALICE_UID,
+        action: "STRIPE_PAYOUT_CREATED",
+        amount: 250.0,
+        timestamp: Date.now(),
+      });
+    await ctx
+      .firestore()
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("payout_idempotency")
+      .doc("idem_key_1")
+      .set({ idempotencyKey: "idem_key_1", requestHash: "abc" });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Alice can read her own audit log, cannot forge/delete it
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("payout_audit_logs").doc("LOG-1").get()
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("payout_audit_logs").doc("LOG-FAKE").set({
+      id: "LOG-FAKE",
+      action: "FORGED",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("payout_audit_logs").doc("LOG-1").delete()
+  );
+
+  // Bob cannot read Alice's payout audit logs
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("payout_audit_logs").doc("LOG-1").get()
+  );
+
+  // Clients cannot read or write server-only payout_idempotency ledger
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("payout_idempotency").doc("idem_key_1").get()
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("payout_idempotency").doc("idem_hack").set({
+      idempotencyKey: "idem_hack",
+    })
+  );
+});
+

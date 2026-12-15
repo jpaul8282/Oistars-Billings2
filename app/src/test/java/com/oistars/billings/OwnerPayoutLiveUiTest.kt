@@ -109,7 +109,7 @@ class OwnerPayoutLiveUiTest {
                     ),
                     stripeBalanceState = StripeLiveBalanceState(
                         isConfigured = false,
-                        statusMessage = "Add STRIPE_SECRET_KEY in AI Studio Secrets"
+                        statusMessage = "Configure STRIPE_SECRET_KEY on backend functions"
                     ),
                     onRequestPayout = { _, _, _, _, _, _, _, _, _ -> },
                     onCancelPayout = {},

@@ -839,7 +839,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         "Live Stripe payout ${livePayout.stripePayoutId ?: livePayout.id} (€%.2f) ${livePayout.payoutStatus.label}".format(livePayout.amount)
                 }.onFailure { err ->
                     _userFeedbackMessage.value =
-                        "Stripe payout failed: ${err.message ?: "Configure STRIPE_SECRET_KEY in AI Studio Secrets"}"
+                        "Stripe payout failed: ${err.message ?: "Configure Stripe credentials on backend"}"
                 }
                 return@launch
             }
@@ -854,7 +854,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         "ING SEPA transfer ${livePayout.ingTransactionId ?: livePayout.id} (€%.2f) ${livePayout.payoutStatus.label}".format(livePayout.amount)
                 }.onFailure { err ->
                     _userFeedbackMessage.value =
-                        "ING Bank transfer failed: ${err.message ?: "Configure ING_CLIENT_ID & ING_CLIENT_SECRET in AI Studio Secrets"}"
+                        "ING Bank transfer failed: ${err.message ?: "Configure ING credentials on backend"}"
                 }
                 return@launch
             }
@@ -921,7 +921,24 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 ing.errorMessage != null ->
                     "ING sync warning: ${ing.errorMessage}"
                 else ->
-                    "Gateway refreshed • Add Stripe / ING credentials in Secrets for live bank balances"
+                    "Gateway refreshed • Configure Stripe / ING secrets on backend for live bank balances"
+            }
+        }
+    }
+
+    fun reconcilePayoutStatus(payout: PayoutEntity) {
+        val targetId = payout.stripePayoutId ?: payout.id
+        viewModelScope.launch {
+            _isPayoutSyncing.value = true
+            val res = payoutLiveService.reconcileStripePayout(activeUserId(), targetId)
+            _isPayoutSyncing.value = false
+            res.onSuccess { updated ->
+                repository.savePayout(updated)
+                _userFeedbackMessage.value =
+                    "Reconciled payout ${updated.id}: ${updated.payoutStatus.label}"
+            }.onFailure { err ->
+                _userFeedbackMessage.value =
+                    "Status reconciliation failed: ${err.message ?: "Backend unavailable"}"
             }
         }
     }

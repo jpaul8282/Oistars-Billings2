@@ -15,6 +15,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.oistars.billings.BuildConfig
 import com.oistars.billings.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -37,11 +38,19 @@ private const val TAG = "SecurityDefenseService"
 /**
  * Security Operations & Threat Defense service implementing:
  * - Live threat detection & firewall breach identification
- * - Genkit AI risk assessment (/api/security/assess-risk + deterministic fallback)
+ * - Firebase-authenticated Genkit AI risk assessment (/api/security/assess-risk + deterministic fallback)
  * - Automated containment threshold execution
  * - Human-in-the-loop (HITL) operator approval & immutable security audit logs
  */
-class SecurityDefenseService(private val context: Context) {
+class SecurityDefenseService(
+    private val context: Context,
+    private val backendBaseUrl: String = BuildConfig.BACKEND_BASE_URL.ifBlank { "http://10.0.2.2:5001" },
+    private val authTokenProvider: suspend () -> String? = {
+        runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+    }
+) {
 
     private val db: FirebaseFirestore? = runCatching {
         FirebaseFirestore.getInstance(
@@ -54,8 +63,6 @@ class SecurityDefenseService(private val context: Context) {
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
-
-    private val backendBaseUrl = "http://10.0.2.2:5001"
 
     private val _firewallRules = MutableStateFlow(SecurityBaselineDefaults.defaultFirewallRules())
     val firewallRules: StateFlow<List<FirewallRuleStatus>> = _firewallRules.asStateFlow()
@@ -78,7 +85,7 @@ class SecurityDefenseService(private val context: Context) {
             .limit(40)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "Threat stream listener warning: ${error.message}")
+                    if (BuildConfig.DEBUG) Log.w(TAG, "Threat stream listener warning: ${error.message}")
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -127,7 +134,7 @@ class SecurityDefenseService(private val context: Context) {
             .limit(60)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "Audit log listener warning: ${error.message}")
+                    if (BuildConfig.DEBUG) Log.w(TAG, "Audit log listener warning: ${error.message}")
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -164,7 +171,7 @@ class SecurityDefenseService(private val context: Context) {
             .document("security_policy")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "Policy listener warning: ${error.message}")
+                    if (BuildConfig.DEBUG) Log.w(TAG, "Policy listener warning: ${error.message}")
                     return@addSnapshotListener
                 }
                 if (snapshot != null && snapshot.exists()) {
@@ -201,7 +208,7 @@ class SecurityDefenseService(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Security baseline seed skipped: ${e.message}")
+            if (BuildConfig.DEBUG) Log.w(TAG, "Security baseline seed skipped: ${e.message}")
         }
     }
 
@@ -212,49 +219,53 @@ class SecurityDefenseService(private val context: Context) {
     ): SecurityThreatEvent = withContext(Dispatchers.IO) {
         var assessed: SecurityThreatEvent? = null
 
-        // 1. Attempt Genkit backend AI risk assessment flow
+        // 1. Attempt authenticated Genkit backend AI risk assessment flow
         try {
-            val payload = JSONObject().apply {
-                put("userId", userId)
-                put("threatId", threat.id)
-                put("title", threat.title)
-                put("breachType", threat.breachType)
-                put("sourceIp", threat.sourceIp)
-                put("targetEndpoint", threat.targetEndpoint)
-                put("firewallRuleMatched", threat.firewallRuleMatched)
-                put("severity", threat.severity.name)
-                put("description", threat.description)
-                put("autoContainThreshold", policy.autoContainRiskThreshold)
-            }
-            val req = Request.Builder()
-                .url("$backendBaseUrl/api/security/assess-risk")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            val resp = httpClient.newCall(req).execute()
-            if (resp.isSuccessful) {
-                val json = JSONObject(resp.body?.string().orEmpty())
-                val a = json.optJSONObject("assessment")
-                if (a != null) {
-                    val riskScore = a.optInt("riskScore", threat.severity.weight)
-                    val requiresHitl = a.optBoolean("requiresHumanApproval", false) ||
-                        (policy.requireHumanApprovalForPayoutFreeze && isPayoutOrCriticalScope(threat, riskScore))
-                    val status = resolveContainmentStatus(riskScore, requiresHitl, policy)
-                    assessed = threat.copy(
-                        aiRiskScore = riskScore,
-                        aiRiskLevel = a.optString("riskLevel", threat.severity.name),
-                        aiAttackVector = a.optString("attackVector", threat.breachType),
-                        aiBlastRadius = a.optString("blastRadius", threat.targetEndpoint),
-                        aiRecommendedAction = a.optString("recommendedAction", "Isolate source IP and rotate tokens."),
-                        aiRationale = a.optString("aiRationale", "Genkit SOC AI assessment complete."),
-                        requiresHumanApproval = requiresHitl,
-                        containmentStatus = status,
-                        approvedBy = if (status == ContainmentStatus.AUTO_CONTAINED) "Auto-Containment Policy" else threat.approvedBy,
-                        updatedAt = System.currentTimeMillis()
-                    )
+            val token = authTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            if (token != null) {
+                val payload = JSONObject().apply {
+                    put("threatId", threat.id)
+                    put("title", threat.title)
+                    put("breachType", threat.breachType)
+                    put("sourceIp", threat.sourceIp)
+                    put("targetEndpoint", threat.targetEndpoint)
+                    put("firewallRuleMatched", threat.firewallRuleMatched)
+                    put("severity", threat.severity.name)
+                    put("description", threat.description)
+                    put("autoContainThreshold", policy.autoContainRiskThreshold)
+                }
+                val req = Request.Builder()
+                    .url("${backendBaseUrl.trimEnd('/')}/api/security/assess-risk")
+                    .header("Authorization", "Bearer $token")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val a = json.optJSONObject("assessment")
+                        if (a != null) {
+                            val riskScore = a.optInt("riskScore", threat.severity.weight)
+                            val requiresHitl = a.optBoolean("requiresHumanApproval", false) ||
+                                (policy.requireHumanApprovalForPayoutFreeze && isPayoutOrCriticalScope(threat, riskScore))
+                            val status = resolveContainmentStatus(riskScore, requiresHitl, policy)
+                            assessed = threat.copy(
+                                aiRiskScore = riskScore,
+                                aiRiskLevel = a.optString("riskLevel", threat.severity.name),
+                                aiAttackVector = a.optString("attackVector", threat.breachType),
+                                aiBlastRadius = a.optString("blastRadius", threat.targetEndpoint),
+                                aiRecommendedAction = a.optString("recommendedAction", "Isolate source IP and rotate tokens."),
+                                aiRationale = a.optString("aiRationale", "Genkit SOC AI assessment complete."),
+                                requiresHumanApproval = requiresHitl,
+                                containmentStatus = status,
+                                approvedBy = if (status == ContainmentStatus.AUTO_CONTAINED) "Auto-Containment Policy" else threat.approvedBy,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Backend AI risk endpoint unreachable, using on-device deterministic SOC scorer: ${e.message}")
+            if (BuildConfig.DEBUG) Log.d(TAG, "Backend AI risk endpoint unreachable, using on-device deterministic SOC scorer: ${e.message}")
         }
 
         // 2. Deterministic AI SOC Fallback if backend wasn't reached
@@ -272,9 +283,8 @@ class SecurityDefenseService(private val context: Context) {
         _lastScanTimestamp.value = now
 
         val authUser = FirebaseAuth.getInstance().currentUser
-        val authContext = if (authUser != null) "Authenticated (${authUser.email ?: authUser.uid})" else "Workspace Sandbox ($userId)"
+        val authContext = if (authUser != null) "Authenticated (${authUser.uid})" else "Workspace Sandbox ($userId)"
 
-        // Update WAF rule telemetry timestamps
         _firewallRules.value = _firewallRules.value.mapIndexed { index, rule ->
             if (index == 0 || index == 2) {
                 rule.copy(
@@ -349,14 +359,12 @@ class SecurityDefenseService(private val context: Context) {
             )
         }
 
-        // Increment matching rule counter
         _firewallRules.value = _firewallRules.value.map { rule ->
             if (rule.ruleId == rawThreat.firewallRuleMatched) {
                 rule.copy(blockedCount = rule.blockedCount + 1, lastTriggeredAt = now)
             } else rule
         }
 
-        // Log detection + breach audit first
         persistAuditLog(
             userId,
             SecurityAuditLogEntry(
@@ -371,7 +379,6 @@ class SecurityDefenseService(private val context: Context) {
             )
         )
 
-        // Immediately run AI risk assessment & containment pipeline
         assessThreatWithAi(userId, rawThreat, policy)
     }
 
@@ -383,18 +390,21 @@ class SecurityDefenseService(private val context: Context) {
     ): Result<SecurityThreatEvent> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         runCatching {
-            val payload = JSONObject().apply {
-                put("userId", userId)
-                put("threatId", threat.id)
-                put("decision", "APPROVE")
-                put("operator", operatorName)
-                put("note", note)
+            val token = authTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            if (token != null) {
+                val payload = JSONObject().apply {
+                    put("threatId", threat.id)
+                    put("decision", "APPROVE")
+                    put("operator", operatorName)
+                    put("note", note)
+                }
+                val req = Request.Builder()
+                    .url("${backendBaseUrl.trimEnd('/')}/api/security/approve")
+                    .header("Authorization", "Bearer $token")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                runCatching { httpClient.newCall(req).execute().close() }
             }
-            val req = Request.Builder()
-                .url("$backendBaseUrl/api/security/approve")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            runCatching { httpClient.newCall(req).execute().close() }
 
             val updated = threat.copy(
                 containmentStatus = ContainmentStatus.APPROVED_CONTAINED,
@@ -434,18 +444,21 @@ class SecurityDefenseService(private val context: Context) {
     ): Result<SecurityThreatEvent> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         runCatching {
-            val payload = JSONObject().apply {
-                put("userId", userId)
-                put("threatId", threat.id)
-                put("decision", "DISMISS")
-                put("operator", operatorName)
-                put("note", reason)
+            val token = authTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
+            if (token != null) {
+                val payload = JSONObject().apply {
+                    put("threatId", threat.id)
+                    put("decision", "DISMISS")
+                    put("operator", operatorName)
+                    put("note", reason)
+                }
+                val req = Request.Builder()
+                    .url("${backendBaseUrl.trimEnd('/')}/api/security/approve")
+                    .header("Authorization", "Bearer $token")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                runCatching { httpClient.newCall(req).execute().close() }
             }
-            val req = Request.Builder()
-                .url("$backendBaseUrl/api/security/approve")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            runCatching { httpClient.newCall(req).execute().close() }
 
             val updated = threat.copy(
                 containmentStatus = ContainmentStatus.DISMISSED,
