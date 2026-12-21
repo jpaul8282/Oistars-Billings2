@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +66,16 @@ import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusDraftBg
+import com.example.ui.theme.StatusDraftDark
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusOverdueBg
+import com.example.ui.theme.StatusOverdueDark
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPaidBg
+import com.example.ui.theme.StatusPaidDark
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingBg
+import com.example.ui.theme.StatusPendingDark
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -120,11 +125,21 @@ fun StatusBadge(
     status: InvoiceStatus,
     modifier: Modifier = Modifier
 ) {
-    val (bgColor, textColor) = when (status) {
-        InvoiceStatus.PAID -> StatusPaidBg to StatusPaid
-        InvoiceStatus.PENDING -> StatusPendingBg to StatusPending
-        InvoiceStatus.OVERDUE -> StatusOverdueBg to StatusOverdue
-        InvoiceStatus.DRAFT -> StatusDraftBg to StatusDraft
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val (bgColor, textColor) = if (isDark) {
+        when (status) {
+            InvoiceStatus.PAID -> StatusPaidDark.copy(alpha = 0.20f) to StatusPaidDark
+            InvoiceStatus.PENDING -> StatusPendingDark.copy(alpha = 0.20f) to StatusPendingDark
+            InvoiceStatus.OVERDUE -> StatusOverdueDark.copy(alpha = 0.20f) to StatusOverdueDark
+            InvoiceStatus.DRAFT -> StatusDraftDark.copy(alpha = 0.18f) to StatusDraftDark
+        }
+    } else {
+        when (status) {
+            InvoiceStatus.PAID -> StatusPaidBg to StatusPaid
+            InvoiceStatus.PENDING -> StatusPendingBg to StatusPending
+            InvoiceStatus.OVERDUE -> StatusOverdueBg to StatusOverdue
+            InvoiceStatus.DRAFT -> StatusDraftBg to StatusDraft
+        }
     }
 
     Surface(

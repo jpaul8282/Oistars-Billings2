@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.BusinessProfile
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
@@ -97,6 +99,13 @@ fun AccountSettingsScreen(
     userName: String,
     onUpdateUserName: ((String) -> Unit)? = null,
     onUpdateUserEmail: ((String) -> Unit)? = null,
+    businessProfile: BusinessProfile = BusinessProfile(
+        billingOwnerName = userName.ifBlank { BusinessProfile.DEFAULT_OWNER_NAME },
+        billingOwnerEmail = userEmail.ifBlank { BusinessProfile.DEFAULT_OWNER_EMAIL }
+    ),
+    onSaveBusinessProfile: ((BusinessProfile) -> Unit)? = null,
+    onToggleBiometricLock: ((Boolean) -> Unit)? = null,
+    onToggleAutoEmailReceipts: ((Boolean) -> Unit)? = null,
     isDarkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
     onLogout: () -> Unit,
@@ -107,22 +116,24 @@ fun AccountSettingsScreen(
     syncStatusMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
-    var billingOwnerName by remember { mutableStateOf(userName.ifBlank { "Jurgen Paul Westerveld" }) }
-    var billingOwnerEmail by remember { mutableStateOf(userEmail.ifBlank { "westerveldjp@gmail.com" }) }
+    var billingOwnerName by remember(businessProfile.billingOwnerName) { mutableStateOf(businessProfile.billingOwnerName) }
+    var billingOwnerEmail by remember(businessProfile.billingOwnerEmail) { mutableStateOf(businessProfile.billingOwnerEmail) }
 
-    var legalName by remember { mutableStateOf("Oistars International B.V.") }
-    var vatNumber by remember { mutableStateOf("NL849302194B01") }
-    var kvkNumber by remember { mutableStateOf("83920194") }
-    var businessAddress by remember { mutableStateOf("Keizersgracht 421, 1016 EK Amsterdam") }
-    var selectedCurrency by remember { mutableStateOf("EUR (€)") }
-    var defaultTermsDays by remember { mutableStateOf("14") }
-    var bankName by remember { mutableStateOf("ING Bank N.V.") }
-    var ibanNumber by remember { mutableStateOf("NL43 INGB 0006 3721 46") }
-    var bicCode by remember { mutableStateOf("INGBNL2A") }
-    var defaultVatRate by remember { mutableStateOf("21.0") }
-    var autoEmailReceipts by remember { mutableStateOf(true) }
-    var biometricLock by remember { mutableStateOf(false) }
+    var legalName by remember(businessProfile.legalName) { mutableStateOf(businessProfile.legalName) }
+    var vatNumber by remember(businessProfile.vatNumber) { mutableStateOf(businessProfile.vatNumber) }
+    var kvkNumber by remember(businessProfile.kvkNumber) { mutableStateOf(businessProfile.kvkNumber) }
+    var businessAddress by remember(businessProfile.businessAddress) { mutableStateOf(businessProfile.businessAddress) }
+    var selectedCurrency by remember(businessProfile.currency) { mutableStateOf(businessProfile.currencyDisplayLabel) }
+    var defaultTermsDays by remember(businessProfile.defaultTermsDays) { mutableStateOf(businessProfile.defaultTermsDays.toString()) }
+    var bankName by remember(businessProfile.bankName) { mutableStateOf(businessProfile.bankName) }
+    var ibanNumber by remember(businessProfile.ibanNumber) { mutableStateOf(businessProfile.formattedIban) }
+    var bicCode by remember(businessProfile.bicCode) { mutableStateOf(businessProfile.normalizedBic) }
+    var defaultVatRate by remember(businessProfile.defaultVatRate) { mutableStateOf(businessProfile.defaultVatRate.toString()) }
+    var autoEmailReceipts by remember(businessProfile.autoEmailReceipts) { mutableStateOf(businessProfile.autoEmailReceipts) }
+    var biometricLock by remember(businessProfile.biometricLock) { mutableStateOf(businessProfile.biometricLock) }
 
+    var ibanError by remember { mutableStateOf<String?>(null) }
+    var bicError by remember { mutableStateOf<String?>(null) }
     var currencyExpanded by remember { mutableStateOf(false) }
     var showDataSafetyDialog by remember { mutableStateOf(false) }
     var showHealthDisclaimerDialog by remember { mutableStateOf(false) }
@@ -134,8 +145,13 @@ fun AccountSettingsScreen(
 
     val currencies = listOf("EUR (€)", "USD ($)", "GBP (£)")
 
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
+            .widthIn(max = 720.dp)
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -251,13 +267,13 @@ fun AccountSettingsScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            billingOwnerName = "Jurgen Paul Westerveld"
-                            billingOwnerEmail = "westerveldjp@gmail.com"
-                            onUpdateUserName?.invoke("Jurgen Paul Westerveld")
-                            onUpdateUserEmail?.invoke("westerveldjp@gmail.com")
+                            billingOwnerName = BusinessProfile.DEFAULT_OWNER_NAME
+                            billingOwnerEmail = BusinessProfile.DEFAULT_OWNER_EMAIL
+                            onUpdateUserName?.invoke(BusinessProfile.DEFAULT_OWNER_NAME)
+                            onUpdateUserEmail?.invoke(BusinessProfile.DEFAULT_OWNER_EMAIL)
                         }
                     ) {
-                        Text("Reset to 'Jurgen Paul Westerveld'", fontSize = 12.sp, color = OceanBlue)
+                        Text("Reset to '${BusinessProfile.DEFAULT_OWNER_NAME}'", fontSize = 12.sp, color = OceanBlue)
                     }
                 }
             }
@@ -404,19 +420,33 @@ fun AccountSettingsScreen(
 
                 OutlinedTextField(
                     value = ibanNumber,
-                    onValueChange = { ibanNumber = it },
+                    onValueChange = {
+                        ibanNumber = it
+                        ibanError = null
+                    },
                     label = { Text("IBAN Account") },
+                    isError = ibanError != null,
+                    supportingText = ibanError?.let { msg -> { Text(msg, color = StatusOverdue) } },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_iban_input")
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = bicCode,
-                        onValueChange = { bicCode = it },
+                        onValueChange = {
+                            bicCode = it
+                            bicError = null
+                        },
                         label = { Text("BIC / SWIFT") },
+                        isError = bicError != null,
+                        supportingText = bicError?.let { msg -> { Text(msg, color = StatusOverdue) } },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_bic_input")
                     )
                     OutlinedTextField(
                         value = defaultVatRate,
@@ -447,7 +477,7 @@ fun AccountSettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Direct European account-to-account settlement to ING NL43INGB0006372146",
+                                text = "Direct European account-to-account settlement to $bankName ${BusinessProfile.formatIbanDisplay(ibanNumber)}",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -525,7 +555,10 @@ fun AccountSettingsScreen(
                     title = "Automated Receipts",
                     subtitle = "Generate transaction receipts when marking invoices paid",
                     checked = autoEmailReceipts,
-                    onCheckedChange = { autoEmailReceipts = it }
+                    onCheckedChange = { enabled ->
+                        autoEmailReceipts = enabled
+                        onToggleAutoEmailReceipts?.invoke(enabled)
+                    }
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
@@ -533,9 +566,12 @@ fun AccountSettingsScreen(
                 SettingsToggleRow(
                     icon = Icons.Default.Fingerprint,
                     title = "Require Biometric / Passkey",
-                    subtitle = "Prompt authentication before deleting client records",
+                    subtitle = "Lock app with BiometricPrompt and protect sensitive actions",
                     checked = biometricLock,
-                    onCheckedChange = { biometricLock = it }
+                    onCheckedChange = { enabled ->
+                        biometricLock = enabled
+                        onToggleBiometricLock?.invoke(enabled)
+                    }
                 )
 
                 if (onNavigateToSecurityCenter != null) {
@@ -854,8 +890,34 @@ fun AccountSettingsScreen(
         ) {
             Button(
                 onClick = {
-                    onUpdateUserName?.invoke(billingOwnerName)
-                    onUpdateUserEmail?.invoke(billingOwnerEmail)
+                    val validIban = BusinessProfile.isValidIbanFormat(ibanNumber)
+                    val validBic = BusinessProfile.isValidBicFormat(bicCode)
+                    ibanError = if (!validIban) "Enter a valid IBAN (e.g. NL43 INGB 0006 3721 46)" else null
+                    bicError = if (!validBic) "Enter a valid 8 or 11 character BIC" else null
+                    if (!validIban || !validBic) return@Button
+
+                    val updatedProfile = BusinessProfile(
+                        billingOwnerName = billingOwnerName.trim().ifBlank { BusinessProfile.DEFAULT_OWNER_NAME },
+                        billingOwnerEmail = billingOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_OWNER_EMAIL },
+                        legalName = legalName.trim().ifBlank { BusinessProfile.DEFAULT_LEGAL_NAME },
+                        vatNumber = vatNumber.trim().uppercase(),
+                        kvkNumber = kvkNumber.trim(),
+                        businessAddress = businessAddress.trim(),
+                        currency = BusinessProfile.parseCurrencyCode(selectedCurrency),
+                        defaultTermsDays = (defaultTermsDays.toIntOrNull() ?: BusinessProfile.DEFAULT_TERMS_DAYS).coerceIn(0, 365),
+                        bankName = bankName.trim().ifBlank { BusinessProfile.DEFAULT_BANK_NAME },
+                        ibanNumber = BusinessProfile.formatIbanDisplay(ibanNumber),
+                        bicCode = bicCode.replace(Regex("\\s+"), "").uppercase(),
+                        defaultVatRate = (defaultVatRate.toDoubleOrNull() ?: BusinessProfile.DEFAULT_VAT_RATE).coerceIn(0.0, 100.0),
+                        autoEmailReceipts = autoEmailReceipts,
+                        biometricLock = biometricLock,
+                        isDarkTheme = isDarkTheme
+                    )
+                    ibanNumber = updatedProfile.formattedIban
+                    bicCode = updatedProfile.normalizedBic
+                    onSaveBusinessProfile?.invoke(updatedProfile)
+                    onUpdateUserName?.invoke(updatedProfile.billingOwnerName)
+                    onUpdateUserEmail?.invoke(updatedProfile.billingOwnerEmail)
                     showSaveToast = true
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
@@ -887,13 +949,18 @@ fun AccountSettingsScreen(
 
         Spacer(modifier = Modifier.height(60.dp))
     }
+    }
 
     // Save Confirmation Dialog
     if (showSaveToast) {
         AlertDialog(
             onDismissRequest = { showSaveToast = false },
             title = { Text("Settings Saved", fontWeight = FontWeight.Bold) },
-            text = { Text("Billing owner updated to '$billingOwnerName' ($billingOwnerEmail). Organization preferences saved successfully.") },
+            text = {
+                Text(
+                    "Saved '$legalName' (${BusinessProfile.formatIbanDisplay(ibanNumber)} / ${bicCode.uppercase()}). Changes are now synced across Dashboard, Payouts, Invoices, PDFs, and CSV exports."
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = { showSaveToast = false },

@@ -11,6 +11,7 @@ import android.graphics.pdf.PdfDocument
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.local.InvoiceEntity
+import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceStatus
 import com.example.ui.components.Formatters
 import java.io.File
@@ -22,7 +23,11 @@ object InvoicePdfExporter {
      * Generates a professional A4 PDF invoice document and saves it in app cache.
      * Dimensions: standard A4 (595 x 842 points at 72 dpi).
      */
-    fun generateInvoicePdf(context: Context, invoice: InvoiceEntity): File {
+    fun generateInvoicePdf(
+        context: Context,
+        invoice: InvoiceEntity,
+        businessProfile: BusinessProfile = BusinessProfile()
+    ): File {
         val outputDir = File(context.cacheDir, "exported_invoices")
         if (!outputDir.exists()) {
             outputDir.mkdirs()
@@ -37,7 +42,7 @@ object InvoicePdfExporter {
             val page = pdfDocument.startPage(pageInfo)
             val canvas = page.canvas
 
-            drawInvoiceOnCanvas(canvas, invoice)
+            drawInvoiceOnCanvas(canvas, invoice, businessProfile)
 
             pdfDocument.finishPage(page)
 
@@ -47,19 +52,29 @@ object InvoicePdfExporter {
             pdfDocument.close()
         } catch (e: IllegalStateException) {
             // Graceful fallback for JVM testing environments (e.g. Robolectric) where native C++ PdfDocument bindings are uninitialized
-            generateFallbackPdfStream(outputFile, invoice)
+            generateFallbackPdfStream(outputFile, invoice, businessProfile)
         }
 
         return outputFile
     }
 
-    private fun generateFallbackPdfStream(outputFile: File, invoice: InvoiceEntity) {
+    private fun generateFallbackPdfStream(
+        outputFile: File,
+        invoice: InvoiceEntity,
+        businessProfile: BusinessProfile = BusinessProfile()
+    ) {
         val pdfText = buildString {
             appendLine("%PDF-1.4")
             appendLine("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj")
             appendLine("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj")
             appendLine("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj")
-            val streamContent = "BT /F1 16 Tf 50 780 Td (INVOICE #${invoice.id} - ${invoice.clientName}) Tj 0 -25 Td (Total: ${invoice.totalAmount} ${invoice.currency}) Tj ET"
+            val streamContent = buildString {
+                append("BT /F1 16 Tf 50 780 Td (INVOICE #${invoice.id} - ${invoice.clientName}) Tj ")
+                append("0 -25 Td (Issuer: ${businessProfile.legalName} | VAT: ${businessProfile.vatNumber} | KvK: ${businessProfile.kvkNumber}) Tj ")
+                append("0 -20 Td (Beneficiary: ${businessProfile.billingOwnerName} | Bank: ${businessProfile.bankName}) Tj ")
+                append("0 -20 Td (IBAN: ${businessProfile.normalizedIban} | BIC: ${businessProfile.normalizedBic}) Tj ")
+                append("0 -20 Td (Total: ${invoice.totalAmount} ${invoice.currency}) Tj ET")
+            }
             appendLine("4 0 obj << /Length ${streamContent.length} >> stream")
             appendLine(streamContent)
             appendLine("endstream endobj")
@@ -80,7 +95,11 @@ object InvoicePdfExporter {
         outputFile.writeText(pdfText)
     }
 
-    private fun drawInvoiceOnCanvas(canvas: Canvas, invoice: InvoiceEntity) {
+    private fun drawInvoiceOnCanvas(
+        canvas: Canvas,
+        invoice: InvoiceEntity,
+        businessProfile: BusinessProfile = BusinessProfile()
+    ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val leftMargin = 40f
         val rightMargin = 555f
@@ -108,7 +127,7 @@ object InvoicePdfExporter {
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         paint.color = Color.parseColor("#49454F")
-        canvas.drawText("Oistars Seafood E-Commerce B.V.", leftMargin, currentY, paint)
+        canvas.drawText(businessProfile.legalName, leftMargin, currentY, paint)
 
         // Invoice Number Right Aligned
         paint.textAlign = Paint.Align.RIGHT
@@ -122,7 +141,7 @@ object InvoicePdfExporter {
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         paint.color = Color.parseColor("#49454F")
-        canvas.drawText("Keizersgracht 421, 1016 EK Amsterdam", leftMargin, currentY, paint)
+        canvas.drawText(businessProfile.businessAddress, leftMargin, currentY, paint)
 
         // Dates right aligned
         paint.textAlign = Paint.Align.RIGHT
@@ -131,7 +150,7 @@ object InvoicePdfExporter {
 
         paint.textAlign = Paint.Align.LEFT
         currentY += 14f
-        canvas.drawText("KvK: 84920192 • VAT: NL849201920B01", leftMargin, currentY, paint)
+        canvas.drawText("KvK: ${businessProfile.kvkNumber} • VAT: ${businessProfile.vatNumber}", leftMargin, currentY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         canvas.drawText("Due Date: ${Formatters.formatDate(invoice.dueDate)}", rightMargin, currentY, paint)
@@ -343,10 +362,11 @@ object InvoicePdfExporter {
         paint.textSize = 8.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         paint.color = Color.parseColor("#49454F")
-        canvas.drawText("Bank: ING Bank N.V. (Amsterdam)", leftMargin + 10f, paymentCardTop + 30f, paint)
-        canvas.drawText("IBAN: NL43INGB0006372146", leftMargin + 10f, paymentCardTop + 44f, paint)
-        canvas.drawText("BIC / SWIFT: INGBNL2A", leftMargin + 10f, paymentCardTop + 58f, paint)
-        canvas.drawText("Ref: Invoice #${invoice.id}", leftMargin + 10f, paymentCardTop + 72f, paint)
+        canvas.drawText("Beneficiary: ${businessProfile.billingOwnerName}", leftMargin + 10f, paymentCardTop + 28f, paint)
+        canvas.drawText("Bank: ${businessProfile.bankName}", leftMargin + 10f, paymentCardTop + 41f, paint)
+        canvas.drawText("IBAN: ${businessProfile.normalizedIban}", leftMargin + 10f, paymentCardTop + 54f, paint)
+        canvas.drawText("BIC / SWIFT: ${businessProfile.normalizedBic}", leftMargin + 10f, paymentCardTop + 67f, paint)
+        canvas.drawText("Ref: Invoice #${invoice.id}", leftMargin + 10f, paymentCardTop + 80f, paint)
 
         // 9. Notes Section (if any)
         currentY += 34f
@@ -383,9 +403,13 @@ object InvoicePdfExporter {
     /**
      * Exports the invoice as a PDF and opens the native Android share sheet.
      */
-    fun exportAndSharePdf(context: Context, invoice: InvoiceEntity) {
+    fun exportAndSharePdf(
+        context: Context,
+        invoice: InvoiceEntity,
+        businessProfile: BusinessProfile = BusinessProfile()
+    ) {
         try {
-            val pdfFile = generateInvoicePdf(context, invoice)
+            val pdfFile = generateInvoicePdf(context, invoice, businessProfile)
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -413,9 +437,13 @@ object InvoicePdfExporter {
     /**
      * Exports the invoice as a PDF and opens it in an external PDF viewer application.
      */
-    fun exportAndOpenPdf(context: Context, invoice: InvoiceEntity) {
+    fun exportAndOpenPdf(
+        context: Context,
+        invoice: InvoiceEntity,
+        businessProfile: BusinessProfile = BusinessProfile()
+    ) {
         try {
-            val pdfFile = generateInvoicePdf(context, invoice)
+            val pdfFile = generateInvoicePdf(context, invoice, businessProfile)
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

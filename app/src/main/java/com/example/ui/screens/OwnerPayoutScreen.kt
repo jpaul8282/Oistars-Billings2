@@ -92,6 +92,7 @@ import com.example.data.local.InvoiceEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
+import com.example.data.model.BusinessProfile
 import com.example.data.model.Order
 import com.example.data.service.AutoPayoutRules
 import com.example.data.service.IngLiveAccountState
@@ -142,8 +143,19 @@ fun OwnerPayoutScreen(
     syncStatusMessage: String? = null,
     ownerName: String = "Jurgen Paul Westerveld",
     ownerEmail: String = "westerveldjp@gmail.com",
+    businessProfile: BusinessProfile = BusinessProfile(
+        billingOwnerName = ownerName,
+        billingOwnerEmail = ownerEmail
+    ),
     modifier: Modifier = Modifier
 ) {
+    val activeOwnerName = businessProfile.billingOwnerName.ifBlank { ownerName }
+    val activeOwnerEmail = businessProfile.billingOwnerEmail.ifBlank { ownerEmail }
+    val activeLegalName = businessProfile.legalName
+    val activeBankName = businessProfile.bankName
+    val activeFormattedIban = businessProfile.formattedIban
+    val activeNormalizedIban = businessProfile.normalizedIban
+    val activeBic = businessProfile.normalizedBic
     var showRequestDialog by remember { mutableStateOf(false) }
     var selectedPayoutForDetail by remember { mutableStateOf<PayoutEntity?>(null) }
     var selectedStatusFilter by remember { mutableStateOf("ALL") }
@@ -238,7 +250,7 @@ fun OwnerPayoutScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = ownerName.take(2).uppercase().ifBlank { "JW" },
+                                text = activeOwnerName.take(2).uppercase().ifBlank { "JW" },
                                 color = AccentGold,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
@@ -250,7 +262,7 @@ fun OwnerPayoutScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = ownerName,
+                                    text = activeOwnerName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -263,12 +275,12 @@ fun OwnerPayoutScreen(
                                 )
                             }
                             Text(
-                                text = "Beneficiary Owner • Oistars International B.V.",
+                                text = "Beneficiary Owner • $activeLegalName",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = ownerEmail,
+                                text = activeOwnerEmail,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                             )
@@ -301,7 +313,7 @@ fun OwnerPayoutScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "ING Bank N.V. • Wero & SEPA",
+                                        text = "$activeBankName • Wero & SEPA",
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp
                                     )
@@ -333,12 +345,12 @@ fun OwnerPayoutScreen(
                                     }
                                 }
                                 Text(
-                                    text = "NL43 INGB 0006 3721 46 • BIC: INGBNL2A",
+                                    text = "$activeFormattedIban • BIC: $activeBic",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "EPI / Wero Identifier: westerveldjp@gmail.com",
+                                    text = "EPI / Wero Identifier: $activeOwnerEmail",
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
@@ -346,16 +358,15 @@ fun OwnerPayoutScreen(
 
                             IconButton(
                                 onClick = {
-                                    clipboardManager.setText(AnnotatedString("NL43INGB0006372146"))
-                                    Toast.makeText(context, "IBAN NL43INGB0006372146 copied to clipboard", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(36.dp)
+                                    clipboardManager.setText(AnnotatedString(activeNormalizedIban))
+                                    Toast.makeText(context, "IBAN $activeNormalizedIban copied to clipboard", Toast.LENGTH_SHORT).show()
+                                }
                             ) {
                                 Icon(
                                     Icons.Default.ContentCopy,
                                     contentDescription = "Copy IBAN",
                                     tint = OceanBlue,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -857,10 +868,10 @@ fun OwnerPayoutScreen(
         RequestPayoutDialog(
             availableBalance = metrics.availableBalance,
             currency = metrics.currency,
-            beneficiaryName = ownerName,
-            beneficiaryBank = "ING Bank N.V.",
-            beneficiaryIban = "NL43 INGB 0006 3721 46",
-            beneficiaryBic = "INGBNL2A",
+            beneficiaryName = activeOwnerName,
+            beneficiaryBank = activeBankName,
+            beneficiaryIban = activeFormattedIban,
+            beneficiaryBic = activeBic,
             stripeConfigured = stripeBalanceState.isConfigured,
             stripeAvailableBalanceEur = stripeBalanceState.availableBalanceEur,
             ingConfigured = ingAccountState.isConfigured,
@@ -870,10 +881,10 @@ fun OwnerPayoutScreen(
                 onRequestPayout(
                     amount,
                     "jurgen-westerveld",
-                    ownerName,
-                    "ING Bank N.V.",
-                    "NL43 INGB 0006 3721 46",
-                    "INGBNL2A",
+                    activeOwnerName,
+                    activeBankName,
+                    activeFormattedIban,
+                    activeBic,
                     speed,
                     reference,
                     notes

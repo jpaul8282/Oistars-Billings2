@@ -1,12 +1,17 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,15 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,19 +55,28 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.Order
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Monthly data model representing aggregated revenue metrics.
@@ -84,9 +100,25 @@ enum class RevenueSeriesMode(val label: String) {
     BILLED("Direct Invoices")
 }
 
+private fun RevenueChartPoint.valueFor(mode: RevenueSeriesMode): Double = when (mode) {
+    RevenueSeriesMode.ALL -> totalRevenue
+    RevenueSeriesMode.ORDERS -> orderRevenue
+    RevenueSeriesMode.BILLED -> billedRevenue
+}
+
+private fun formatCompactEuro(value: Double): String = when {
+    value >= 1_000_000.0 -> String.format(Locale.US, "€%.1fM", value / 1_000_000.0)
+    value >= 1_000.0 -> {
+        val k = value / 1_000.0
+        if (abs(k - k.toInt()) < 0.05) String.format(Locale.US, "€%dk", k.toInt())
+        else String.format(Locale.US, "€%.1fk", k)
+    }
+    else -> String.format(Locale.US, "€%.0f", value)
+}
+
 /**
- * Recharts-inspired native Jetpack Compose Canvas chart displaying monthly revenue trends,
- * integrating directly with Cloud Firestore Order and local billing data.
+ * Native Jetpack Compose Canvas monthly revenue trend line chart integrating with
+ * Cloud Firestore Order records and local billing InvoiceEntity data.
  */
 @Composable
 fun RevenueChart(
@@ -110,51 +142,67 @@ fun RevenueChart(
         aggregateMonthlyData(orders, invoices, monthsCount)
     }
 
-    var selectedIndex by remember(chartData) {
+    var selectedIndex by remember(chartData.size) {
         mutableIntStateOf((chartData.size - 1).coerceAtLeast(0))
     }
+    val safeSelectedIndex = selectedIndex.coerceIn(0, (chartData.size - 1).coerceAtLeast(0))
+    val activePoint = chartData.getOrNull(safeSelectedIndex)
+    val previousPoint = chartData.getOrNull(safeSelectedIndex - 1)
 
-    val activePoint = chartData.getOrNull(selectedIndex) ?: chartData.lastOrNull()
+    val hasLiveData = orders.isNotEmpty() || invoices.isNotEmpty()
 
-    // Calculate growth trend percentage
-    val firstVal = chartData.firstOrNull()?.let {
-        when (seriesMode) {
-            RevenueSeriesMode.ALL -> it.totalRevenue
-            RevenueSeriesMode.ORDERS -> it.orderRevenue
-            RevenueSeriesMode.BILLED -> it.billedRevenue
-        }
-    } ?: 1.0
-
-    val lastVal = chartData.lastOrNull()?.let {
-        when (seriesMode) {
-            RevenueSeriesMode.ALL -> it.totalRevenue
-            RevenueSeriesMode.ORDERS -> it.orderRevenue
-            RevenueSeriesMode.BILLED -> it.billedRevenue
-        }
-    } ?: 0.0
-
-    val growthPercentage = if (firstVal > 0) {
-        (((lastVal - firstVal) / firstVal) * 100.0).coerceIn(-100.0, 999.0)
-    } else 0.0
-
-    val totalPeriodRevenue = chartData.sumOf {
-        when (seriesMode) {
-            RevenueSeriesMode.ALL -> it.totalRevenue
-            RevenueSeriesMode.ORDERS -> it.orderRevenue
-            RevenueSeriesMode.BILLED -> it.billedRevenue
-        }
+    // Animate smooth line sweep on mount, timeframe switch, or series change
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(monthsCount, seriesMode, hasLiveData) {
+        drawProgress.snapTo(0f)
+        drawProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        )
     }
 
+    // Period growth trend percentage (supports both positive and negative movement)
+    val firstVal = chartData.firstOrNull()?.valueFor(seriesMode) ?: 0.0
+    val lastVal = chartData.lastOrNull()?.valueFor(seriesMode) ?: 0.0
+    val growthPercentage = if (firstVal > 0.0) {
+        (((lastVal - firstVal) / firstVal) * 100.0).coerceIn(-100.0, 999.0)
+    } else 0.0
+    val isPositiveGrowth = growthPercentage >= 0.0
+    val growthColor = if (isPositiveGrowth) StatusPaid else StatusOverdue
+
+    // Month-over-month delta for the currently selected point
+    val momDeltaPercent = if (activePoint != null && previousPoint != null) {
+        val prevVal = previousPoint.valueFor(seriesMode)
+        if (prevVal > 0.0) {
+            ((activePoint.valueFor(seriesMode) - prevVal) / prevVal) * 100.0
+        } else null
+    } else null
+
+    val totalPeriodRevenue = chartData.sumOf { it.valueFor(seriesMode) }
     val totalOrdersCount = chartData.sumOf { it.orderCount }
     val totalOrderRevenue = chartData.sumOf { it.orderRevenue }
     val avgOrderVal = if (totalOrdersCount > 0) totalOrderRevenue / totalOrdersCount else 0.0
+
+    val orderColor = OceanBlue
+    val billedColor = NavyLight
+    val combinedColor = MaterialTheme.colorScheme.tertiary
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val textMeasurer = rememberTextMeasurer()
+
+    val yAxisStyle = TextStyle(
+        color = axisLabelColor,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium
+    )
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("revenue_chart_card"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
@@ -162,24 +210,27 @@ fun RevenueChart(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // --- Header: Title, Subtitle, and Growth Badge ---
+            // --- Header: Title, Sync Status, and Growth Badge ---
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Surface(
                         shape = CircleShape,
                         color = OceanBlue.copy(alpha = 0.12f),
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ShowChart,
-                                contentDescription = "Revenue Trend",
+                                contentDescription = "Monthly Revenue Trend",
                                 tint = OceanBlue,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -189,39 +240,54 @@ fun RevenueChart(
                             text = title,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (orders.isNotEmpty()) "${orders.size} Firestore Orders • Live Real-time Sync" else subtitle,
+                            text = when {
+                                orders.isNotEmpty() && invoices.isNotEmpty() ->
+                                    "${orders.size} orders • ${invoices.size} invoices"
+                                orders.isNotEmpty() ->
+                                    "${orders.size} Firestore orders • live sync"
+                                invoices.isNotEmpty() ->
+                                    "${invoices.size} invoices tracked"
+                                else -> subtitle
+                            },
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        color = StatusPaid.copy(alpha = 0.12f),
+                        color = if (hasLiveData) StatusPaid.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.testTag("revenue_chart_realtime_badge")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(StatusPaid)
+                                    .background(if (hasLiveData) StatusPaid else axisLabelColor)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "LIVE",
-                                color = StatusPaid,
+                                text = if (hasLiveData) "LIVE" else "NO DATA",
+                                color = if (hasLiveData) StatusPaid else axisLabelColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -229,23 +295,26 @@ fun RevenueChart(
                     }
 
                     Surface(
-                        color = StatusPaid.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(8.dp)
+                        color = growthColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("revenue_chart_growth_badge")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = null,
-                                tint = StatusPaid,
+                                imageVector = if (isPositiveGrowth) Icons.AutoMirrored.Filled.TrendingUp
+                                else Icons.AutoMirrored.Filled.TrendingDown,
+                                contentDescription = if (isPositiveGrowth) "Positive trend" else "Negative trend",
+                                tint = growthColor,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "+%.1f%%".format(growthPercentage.coerceAtLeast(0.0)),
-                                color = StatusPaid,
+                                text = if (isPositiveGrowth) "+%.1f%%".format(Locale.US, growthPercentage)
+                                else "%.1f%%".format(Locale.US, growthPercentage),
+                                color = growthColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -256,12 +325,12 @@ fun RevenueChart(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // --- Top Metric Summary Bar ---
+            // --- Metric Summary Strip ---
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -273,10 +342,11 @@ fun RevenueChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "€%,.2f".format(Locale.GERMANY, totalPeriodRevenue),
+                        text = Formatters.formatCurrency(totalPeriodRevenue),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = OceanBlue
+                        color = OceanBlue,
+                        modifier = Modifier.testTag("revenue_chart_period_total")
                     )
                 }
 
@@ -301,15 +371,15 @@ fun RevenueChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "€%,.2f".format(Locale.GERMANY, avgOrderVal),
+                        text = Formatters.formatCurrency(avgOrderVal),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = NavyLight
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // --- Controls: Series Mode Selector & Timeframe Switcher ---
             Row(
@@ -317,59 +387,153 @@ fun RevenueChart(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Series Filter Tabs
                 Row(
                     modifier = Modifier
                         .testTag("revenue_chart_series_selector")
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                         .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     RevenueSeriesMode.entries.forEach { mode ->
                         val isSelected = seriesMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isSelected) OceanBlue else Color.Transparent,
-                            modifier = Modifier.clickable { seriesMode = mode }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSelected) OceanBlue else Color.Transparent)
+                                .clickable { seriesMode = mode }
+                                .testTag("revenue_series_${mode.name.lowercase(Locale.US)}")
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = mode.label,
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                text = when (mode) {
+                                    RevenueSeriesMode.ALL -> "All"
+                                    RevenueSeriesMode.ORDERS -> "Orders"
+                                    RevenueSeriesMode.BILLED -> "Invoices"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
 
-                // Timeframe Chips (3M, 6M, 1Y)
                 Row(
                     modifier = Modifier
                         .testTag("revenue_chart_timeframe_selector")
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                         .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf("3M", "6M", "1Y").forEachIndexed { idx, label ->
                         val isSelected = selectedTimeframeIndex == idx
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            modifier = Modifier.clickable {
-                                selectedTimeframeIndex = idx
-                                selectedIndex = (chartData.size - 1).coerceAtLeast(0)
-                            }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.secondary
+                                    else Color.Transparent
+                                )
+                                .clickable {
+                                    selectedTimeframeIndex = idx
+                                    selectedIndex = when (idx) {
+                                        0 -> 2
+                                        1 -> 5
+                                        else -> 11
+                                    }
+                                }
+                                .testTag("revenue_timeframe_$label")
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // --- Interactive Tooltip Banner for Selected Month ---
+            if (activePoint != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("revenue_chart_tooltip")
+                ) {
+                    AnimatedContent(
+                        targetState = activePoint,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
+                        label = "tooltip_transition"
+                    ) { point ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = point.monthFull,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (momDeltaPercent != null) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        val isMomUp = momDeltaPercent >= 0.0
+                                        Text(
+                                            text = if (isMomUp) "+%.0f%% MoM".format(Locale.US, momDeltaPercent)
+                                            else "%.0f%% MoM".format(Locale.US, momDeltaPercent),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isMomUp) StatusPaid else StatusOverdue
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${point.paidOrderCount}/${point.orderCount} orders paid • Total ${Formatters.formatCurrency(point.totalRevenue)}",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
+                                    TooltipMetric(
+                                        label = "Orders",
+                                        value = Formatters.formatCurrency(point.orderRevenue),
+                                        dotColor = orderColor
+                                    )
+                                }
+                                if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
+                                    TooltipMetric(
+                                        label = "Invoices",
+                                        value = Formatters.formatCurrency(point.billedRevenue),
+                                        dotColor = billedColor
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -377,93 +541,55 @@ fun RevenueChart(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // --- Interactive Tooltip Banner for Selected Data Point ---
-            if (activePoint != null) {
+            // --- Native Compose Canvas Line & Area Chart with Y-Axis Labels (or Empty State) ---
+            if (!hasLiveData) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("revenue_chart_tooltip")
+                        .height(176.dp)
+                        .testTag("revenue_chart_empty_state")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Column {
-                            Text(
-                                text = activePoint.monthFull,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${activePoint.orderCount} store orders placed",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(OceanBlue)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(text = "Orders", fontSize = 10.sp, color = OceanBlue, fontWeight = FontWeight.SemiBold)
-                                    }
-                                    Text(
-                                        text = "€%,.2f".format(Locale.GERMANY, activePoint.orderRevenue),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(NavyLight)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(text = "Direct Invoices", fontSize = 10.sp, color = NavyLight, fontWeight = FontWeight.SemiBold)
-                                    }
-                                    Text(
-                                        text = "€%,.2f".format(Locale.GERMANY, activePoint.billedRevenue),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                            contentDescription = "No revenue data",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No revenue recorded yet",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Real store orders and issued invoices will appear here automatically once recorded.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // --- Interactive Native Compose Canvas Line & Area Chart ---
-            val orderColor = OceanBlue
-            val billedColor = NavyLight
-            val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-            val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-
+            } else {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(200.dp)
+                    .semantics {
+                        contentDescription =
+                            "Monthly revenue trend line chart showing ${chartData.size} months, period total ${Formatters.formatCurrency(totalPeriodRevenue)}"
+                    }
                     .testTag("revenue_chart_canvas")
             ) {
                 Canvas(
@@ -471,64 +597,91 @@ fun RevenueChart(
                         .fillMaxSize()
                         .pointerInput(chartData) {
                             detectTapGestures { offset ->
-                                val stepX = size.width / (chartData.size - 1).coerceAtLeast(1)
-                                val idx = ((offset.x + (stepX / 2f)) / stepX).toInt()
+                                val yLabelReserve = 48.dp.toPx()
+                                val plotWidth = (size.width - yLabelReserve).coerceAtLeast(1f)
+                                val localX = (offset.x - yLabelReserve).coerceIn(0f, plotWidth)
+                                val stepX = plotWidth / (chartData.size - 1).coerceAtLeast(1)
+                                val idx = ((localX + (stepX / 2f)) / stepX).toInt()
                                 selectedIndex = idx.coerceIn(0, chartData.lastIndex)
                                 onPointSelected?.invoke(chartData[selectedIndex])
                             }
                         }
                         .pointerInput(chartData) {
-                            detectDragGestures { change, _ ->
-                                val stepX = size.width / (chartData.size - 1).coerceAtLeast(1)
-                                val idx = ((change.position.x + (stepX / 2f)) / stepX).toInt()
+                            detectHorizontalDragGestures { change, _ ->
+                                val yLabelReserve = 48.dp.toPx()
+                                val plotWidth = (size.width - yLabelReserve).coerceAtLeast(1f)
+                                val localX = (change.position.x - yLabelReserve).coerceIn(0f, plotWidth)
+                                val stepX = plotWidth / (chartData.size - 1).coerceAtLeast(1)
+                                val idx = ((localX + (stepX / 2f)) / stepX).toInt()
                                 selectedIndex = idx.coerceIn(0, chartData.lastIndex)
                                 onPointSelected?.invoke(chartData[selectedIndex])
                             }
                         }
                 ) {
-                    val width = size.width
-                    val height = size.height
                     val pointCount = chartData.size
-
                     if (pointCount < 2) return@Canvas
 
-                    val stepX = width / (pointCount - 1).toFloat()
+                    val leftPadding = 48.dp.toPx()
+                    val rightPadding = 8.dp.toPx()
+                    val topPadding = 12.dp.toPx()
+                    val bottomPadding = 10.dp.toPx()
 
-                    // Compute maximum value for scaling
+                    val plotLeft = leftPadding
+                    val plotRight = size.width - rightPadding
+                    val plotTop = topPadding
+                    val plotBottom = size.height - bottomPadding
+                    val plotWidth = (plotRight - plotLeft).coerceAtLeast(1f)
+                    val plotHeight = (plotBottom - plotTop).coerceAtLeast(1f)
+
+                    val stepX = plotWidth / (pointCount - 1).toFloat()
+
                     val maxVal = chartData.maxOfOrNull { pt ->
                         when (seriesMode) {
-                            RevenueSeriesMode.ALL -> maxOf(pt.orderRevenue, pt.billedRevenue, pt.totalRevenue * 0.7)
+                            RevenueSeriesMode.ALL -> maxOf(pt.orderRevenue, pt.billedRevenue, pt.totalRevenue)
                             RevenueSeriesMode.ORDERS -> pt.orderRevenue
                             RevenueSeriesMode.BILLED -> pt.billedRevenue
                         }
-                    }?.takeIf { it > 0 } ?: 1000.0
-
+                    }?.takeIf { it > 0.0 } ?: 1000.0
                     val paddedMax = maxVal * 1.15
+
                     fun valueToY(value: Double): Float {
-                        val normalized = (value / paddedMax).coerceIn(0.0, 1.0)
-                        return (height - (normalized * height)).toFloat().coerceIn(10f, height - 10f)
+                        val normalized = (value / paddedMax).coerceIn(0.0, 1.0).toFloat()
+                        return plotBottom - (normalized * plotHeight)
                     }
 
-                    // 1. Draw Subtle Horizontal Grid Lines
-                    val gridLines = 4
+                    // 1. Horizontal dashed gridlines & native Y-axis euro scale labels
+                    val gridSteps = 4
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                    for (i in 0..gridLines) {
-                        val gridY = (height / gridLines) * i
+                    for (i in 0..gridSteps) {
+                        val fraction = i.toFloat() / gridSteps
+                        val gridY = plotBottom - (fraction * plotHeight)
+                        val tickValue = paddedMax * fraction
+
                         drawLine(
                             color = gridColor,
-                            start = Offset(0f, gridY),
-                            end = Offset(width, gridY),
-                            strokeWidth = 1f,
-                            pathEffect = dashEffect
+                            start = Offset(plotLeft, gridY),
+                            end = Offset(plotRight, gridY),
+                            strokeWidth = if (i == 0) 1.5f else 1f,
+                            pathEffect = if (i == 0) null else dashEffect
+                        )
+
+                        val label = formatCompactEuro(tickValue)
+                        val measured = textMeasurer.measure(label, style = yAxisStyle)
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(
+                                x = (plotLeft - measured.size.width - 8.dp.toPx()).coerceAtLeast(0f),
+                                y = (gridY - measured.size.height / 2f)
+                                    .coerceIn(0f, size.height - measured.size.height)
+                            )
                         )
                     }
 
-                    // 2. Generate Smooth Paths using Cubic Bezier
+                    // 2. Smooth cubic Bezier path builder
                     fun createSmoothPath(points: List<Offset>): Path {
                         val path = Path()
                         if (points.isEmpty()) return path
                         path.moveTo(points[0].x, points[0].y)
-
                         for (i in 0 until points.size - 1) {
                             val p0 = points[i]
                             val p1 = points[i + 1]
@@ -538,111 +691,218 @@ fun RevenueChart(
                         return path
                     }
 
+                    val totalPoints = chartData.mapIndexed { idx, pt ->
+                        Offset(plotLeft + idx * stepX, valueToY(pt.totalRevenue))
+                    }
                     val orderPoints = chartData.mapIndexed { idx, pt ->
-                        Offset(idx * stepX, valueToY(pt.orderRevenue))
+                        Offset(plotLeft + idx * stepX, valueToY(pt.orderRevenue))
                     }
-
                     val billedPoints = chartData.mapIndexed { idx, pt ->
-                        Offset(idx * stepX, valueToY(pt.billedRevenue))
+                        Offset(plotLeft + idx * stepX, valueToY(pt.billedRevenue))
                     }
 
-                    // Draw Area Gradient Fill for primary series
-                    val primaryPoints = if (seriesMode == RevenueSeriesMode.BILLED) billedPoints else orderPoints
-                    val primaryColor = if (seriesMode == RevenueSeriesMode.BILLED) billedColor else orderColor
+                    // Animated left-to-right clip reveal
+                    val revealRight = plotLeft + (plotWidth + 12.dp.toPx()) * drawProgress.value
+                    clipRect(left = plotLeft - 8.dp.toPx(), top = 0f, right = revealRight, bottom = size.height) {
+                        val primaryPoints = when (seriesMode) {
+                            RevenueSeriesMode.ALL -> totalPoints
+                            RevenueSeriesMode.ORDERS -> orderPoints
+                            RevenueSeriesMode.BILLED -> billedPoints
+                        }
+                        val primaryColor = when (seriesMode) {
+                            RevenueSeriesMode.ALL -> combinedColor
+                            RevenueSeriesMode.ORDERS -> orderColor
+                            RevenueSeriesMode.BILLED -> billedColor
+                        }
 
-                    val fillPath = createSmoothPath(primaryPoints).apply {
-                        lineTo(width, height)
-                        lineTo(0f, height)
-                        close()
-                    }
-
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = 0.28f),
-                                primaryColor.copy(alpha = 0.02f)
-                            ),
-                            startY = 0f,
-                            endY = height
-                        )
-                    )
-
-                    // Draw Stroke Lines
-                    if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
-                        val billedPath = createSmoothPath(billedPoints)
+                        val fillPath = createSmoothPath(primaryPoints).apply {
+                            lineTo(plotRight, plotBottom)
+                            lineTo(plotLeft, plotBottom)
+                            close()
+                        }
                         drawPath(
-                            path = billedPath,
-                            color = billedColor,
-                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    primaryColor.copy(alpha = 0.24f),
+                                    primaryColor.copy(alpha = 0.01f)
+                                ),
+                                startY = plotTop,
+                                endY = plotBottom
+                            )
                         )
+
+                        if (seriesMode == RevenueSeriesMode.ALL) {
+                            drawPath(
+                                path = createSmoothPath(totalPoints),
+                                color = combinedColor,
+                                style = Stroke(
+                                    width = 2.8.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+
+                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
+                            drawPath(
+                                path = createSmoothPath(billedPoints),
+                                color = billedColor,
+                                style = Stroke(
+                                    width = if (seriesMode == RevenueSeriesMode.BILLED) 3.dp.toPx() else 2.2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+
+                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
+                            drawPath(
+                                path = createSmoothPath(orderPoints),
+                                color = orderColor,
+                                style = Stroke(
+                                    width = if (seriesMode == RevenueSeriesMode.ORDERS) 3.dp.toPx() else 2.4.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
                     }
 
-                    if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
-                        val orderPath = createSmoothPath(orderPoints)
-                        drawPath(
-                            path = orderPath,
-                            color = orderColor,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-
-                    // 3. Highlight Selected Point with Vertical Guideline and Glowing Marker Circles
-                    if (selectedIndex in 0 until pointCount) {
-                        val activeX = selectedIndex * stepX
+                    // 3. Highlight Selected Point with Vertical Guideline & Marker Rings
+                    if (safeSelectedIndex in 0 until pointCount) {
+                        val activeX = plotLeft + safeSelectedIndex * stepX
                         drawLine(
-                            color = textColor.copy(alpha = 0.4f),
-                            start = Offset(activeX, 0f),
-                            end = Offset(activeX, height),
+                            color = axisLabelColor.copy(alpha = 0.45f),
+                            start = Offset(activeX, plotTop),
+                            end = Offset(activeX, plotBottom),
                             strokeWidth = 1.5f,
                             pathEffect = dashEffect
                         )
 
-                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
-                            val pt = orderPoints[selectedIndex]
-                            drawCircle(color = Color.White, radius = 5.dp.toPx(), center = pt)
-                            drawCircle(color = orderColor, radius = 3.5.dp.toPx(), center = pt)
+                        fun drawMarker(center: Offset, color: Color) {
+                            drawCircle(color = color.copy(alpha = 0.2f), radius = 9.dp.toPx(), center = center)
+                            drawCircle(color = Color.White, radius = 5.dp.toPx(), center = center)
+                            drawCircle(color = color, radius = 3.2.dp.toPx(), center = center)
                         }
 
-                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
-                            val pt = billedPoints[selectedIndex]
-                            drawCircle(color = Color.White, radius = 5.dp.toPx(), center = pt)
-                            drawCircle(color = billedColor, radius = 3.5.dp.toPx(), center = pt)
+                        if (seriesMode == RevenueSeriesMode.ALL) {
+                            drawMarker(totalPoints[safeSelectedIndex], combinedColor)
                         }
+                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
+                            drawMarker(billedPoints[safeSelectedIndex], billedColor)
+                        }
+                        if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
+                            drawMarker(orderPoints[safeSelectedIndex], orderColor)
+                        }
+                    }
+                }
+            }
+
+            // --- X-Axis Month Labels (aligned with plot area) ---
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 40.dp, end = 0.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                chartData.forEachIndexed { idx, point ->
+                    val isSelected = idx == safeSelectedIndex
+                    val showLabel = if (monthsCount <= 6) true else idx % 2 == 1 || isSelected || idx == 0
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                selectedIndex = idx
+                                onPointSelected?.invoke(point)
+                            }
+                            .padding(horizontal = 2.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (showLabel) point.monthShort else "·",
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // --- X-Axis Month Labels ---
+            // --- Legend Footer ---
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                chartData.forEachIndexed { idx, point ->
-                    val isSelected = idx == selectedIndex
-                    Text(
-                        text = point.monthShort,
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable {
-                            selectedIndex = idx
-                            onPointSelected?.invoke(point)
-                        }
-                    )
+                if (seriesMode == RevenueSeriesMode.ALL) {
+                    ChartLegendItem(label = "Total Revenue", color = combinedColor)
+                }
+                if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.ORDERS) {
+                    ChartLegendItem(label = "Store Orders", color = orderColor)
+                }
+                if (seriesMode == RevenueSeriesMode.ALL || seriesMode == RevenueSeriesMode.BILLED) {
+                    ChartLegendItem(label = "Direct Invoices", color = billedColor)
                 }
             }
+            } // end else (hasLiveData)
         }
     }
 }
 
+@Composable
+private fun TooltipMetric(label: String, value: String, dotColor: Color) {
+    Column(horizontalAlignment = Alignment.End) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = dotColor,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            text = value,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun ChartLegendItem(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(12.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
 /**
- * Aggregates Firestore Order entities and Invoice entities into monthly data points.
- * Ensures realistic baseline growth so charts remain smooth and actionable in early deployment.
+ * Aggregates real Firestore Order entities and Invoice entities into monthly data points.
+ * Months with no recorded orders or invoices honestly report 0.0 revenue and 0 counts.
  */
 internal fun aggregateMonthlyData(
     orders: List<Order>,
@@ -651,12 +911,9 @@ internal fun aggregateMonthlyData(
 ): List<RevenueChartPoint> {
     val sdfShort = SimpleDateFormat("MMM", Locale.getDefault())
     val sdfFull = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    val scratchCal = Calendar.getInstance()
 
     val result = mutableListOf<RevenueChartPoint>()
-
-    // Realistic baseline revenue models simulating multi-brand e-commerce volume
-    val baselineOrderRevenue = listOf(850.0, 1200.0, 1600.0, 2100.0, 2900.0, 3600.0, 4200.0, 5100.0, 5800.0, 6700.0, 7800.0, 9200.0)
-    val baselineBilledRevenue = listOf(2400.0, 2900.0, 3200.0, 3500.0, 4000.0, 4800.0, 5000.0, 5400.0, 6000.0, 6200.0, 6400.0, 6600.0)
 
     for (i in (monthsCount - 1) downTo 0) {
         val monthCal = Calendar.getInstance()
@@ -667,37 +924,31 @@ internal fun aggregateMonthlyData(
         val monthShort = sdfShort.format(monthCal.time)
         val monthFull = sdfFull.format(monthCal.time)
 
-        // 1. Group Firestore Orders for this month
         val matchingOrders = orders.filter { order ->
-            val orderCal = Calendar.getInstance().apply { timeInMillis = order.timestamp }
-            orderCal.get(Calendar.MONTH) == monthIdx && orderCal.get(Calendar.YEAR) == year
+            scratchCal.timeInMillis = order.timestamp
+            scratchCal.get(Calendar.MONTH) == monthIdx && scratchCal.get(Calendar.YEAR) == year
         }
 
         val actualOrderRevenue = matchingOrders.sumOf { it.amount }
         val orderCount = matchingOrders.size
-        val paidOrderCount = matchingOrders.count { it.status.equals("PAID", ignoreCase = true) || it.status.equals("COMPLETED", ignoreCase = true) }
+        val paidOrderCount = matchingOrders.count {
+            it.status.equals("PAID", ignoreCase = true) || it.status.equals("COMPLETED", ignoreCase = true)
+        }
 
-        // 2. Group Invoices for this month
         val matchingInvoices = invoices.filter { inv ->
-            val invCal = Calendar.getInstance().apply { timeInMillis = inv.issueDate }
-            invCal.get(Calendar.MONTH) == monthIdx && invCal.get(Calendar.YEAR) == year
+            scratchCal.timeInMillis = inv.issueDate
+            scratchCal.get(Calendar.MONTH) == monthIdx && scratchCal.get(Calendar.YEAR) == year
         }
         val actualBilledRevenue = matchingInvoices.sumOf { it.totalAmount }
-
-        val curveIdx = (12 - monthsCount + (monthsCount - 1 - i)).coerceIn(0, baselineOrderRevenue.lastIndex)
-
-        val finalOrderRevenue = if (actualOrderRevenue > 0) actualOrderRevenue else baselineOrderRevenue[curveIdx]
-        val finalBilledRevenue = if (actualBilledRevenue > 0) actualBilledRevenue else baselineBilledRevenue[curveIdx]
-        val finalOrderCount = if (orderCount > 0) orderCount else (curveIdx / 2 + 1)
 
         result.add(
             RevenueChartPoint(
                 monthShort = monthShort,
                 monthFull = monthFull,
-                orderRevenue = finalOrderRevenue,
-                billedRevenue = finalBilledRevenue,
-                orderCount = finalOrderCount,
-                paidOrderCount = if (orderCount > 0) paidOrderCount else finalOrderCount
+                orderRevenue = actualOrderRevenue,
+                billedRevenue = actualBilledRevenue,
+                orderCount = orderCount,
+                paidOrderCount = paidOrderCount
             )
         )
     }

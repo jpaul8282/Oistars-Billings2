@@ -47,15 +47,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
+import com.example.data.model.BusinessProfile
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusPaid
+import com.example.util.InvoiceCsvExporter
 import com.example.util.InvoicePdfExporter
 
 @Composable
 fun ExportPdfDialog(
     invoice: InvoiceEntity,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    businessProfile: BusinessProfile = BusinessProfile()
 ) {
     val context = LocalContext.current
     var isExporting by remember { mutableStateOf(false) }
@@ -245,7 +248,7 @@ fun ExportPdfDialog(
                     Button(
                         onClick = {
                             isExporting = true
-                            InvoicePdfExporter.exportAndSharePdf(context, invoice)
+                            InvoicePdfExporter.exportAndSharePdf(context, invoice, businessProfile)
                             isExporting = false
                             onDismissRequest()
                         },
@@ -271,7 +274,7 @@ fun ExportPdfDialog(
                     OutlinedButton(
                         onClick = {
                             isExporting = true
-                            InvoicePdfExporter.exportAndOpenPdf(context, invoice)
+                            InvoicePdfExporter.exportAndOpenPdf(context, invoice, businessProfile)
                             isExporting = false
                             onDismissRequest()
                         },
@@ -292,6 +295,38 @@ fun ExportPdfDialog(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = OceanBlue
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            isExporting = true
+                            InvoiceCsvExporter.exportAndShareCsv(
+                                context = context,
+                                invoices = listOf(invoice),
+                                fileNamePrefix = "Invoice_${invoice.id}",
+                                businessProfile = businessProfile
+                            )
+                            isExporting = false
+                            onDismissRequest()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_export_csv_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = StatusPaid
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Export as CSV",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = StatusPaid
                         )
                     }
                 }

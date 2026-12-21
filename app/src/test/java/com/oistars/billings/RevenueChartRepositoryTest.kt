@@ -402,7 +402,7 @@ class RevenueChartRepositoryTest {
     }
 
     @Test
-    fun `revenue aggregation - zero orders provides safe baseline and zero AOV without dividing by zero`() {
+    fun `revenue aggregation - zero orders and invoices return honest zeros without fake baseline or divide by zero`() {
         val emptyOrders = emptyList<Order>()
         val emptyInvoices = emptyList<InvoiceEntity>()
 
@@ -410,11 +410,13 @@ class RevenueChartRepositoryTest {
         assertEquals(6, points.size)
 
         for (pt in points) {
-            assertTrue("Order revenue should be positive baseline", pt.orderRevenue > 0)
-            assertTrue("Billed revenue should be positive baseline", pt.billedRevenue > 0)
-            assertTrue("Total revenue should sum order + billed", pt.totalRevenue == pt.orderRevenue + pt.billedRevenue)
-            assertTrue("Order count should be positive", pt.orderCount > 0)
-            assertTrue("AOV should be positive", pt.averageOrderValue > 0)
+            assertEquals("Order revenue should be zero with no orders", 0.0, pt.orderRevenue, 0.0)
+            assertEquals("Billed revenue should be zero with no invoices", 0.0, pt.billedRevenue, 0.0)
+            assertEquals("Total revenue should be zero", 0.0, pt.totalRevenue, 0.0)
+            assertEquals("Order count should be zero", 0, pt.orderCount)
+            assertEquals("Paid order count should be zero", 0, pt.paidOrderCount)
+            assertEquals("AOV should be zero without dividing by zero", 0.0, pt.averageOrderValue, 0.0)
+            assertTrue("AOV must not be NaN", !pt.averageOrderValue.isNaN())
         }
 
         // Isolated zero check on custom point

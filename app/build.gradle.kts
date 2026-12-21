@@ -139,6 +139,7 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  implementation(libs.androidx.biometric)
   implementation(libs.stripe.android)
   // implementation(libs.retrofit)
 

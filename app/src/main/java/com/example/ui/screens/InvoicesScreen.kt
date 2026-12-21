@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -44,12 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
+import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceItem
 import com.example.data.model.InvoiceStatus
 import com.example.data.service.StripePublishableConfigState
@@ -60,6 +64,7 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.example.util.InvoiceCsvExporter
 
 @androidx.compose.material3.ExperimentalMaterial3Api
 @Composable
@@ -85,8 +90,10 @@ fun InvoicesScreen(
     ) -> Unit,
     modifier: Modifier = Modifier,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
-    onPayWithStripe: ((InvoiceEntity) -> Unit)? = null
+    onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
+    businessProfile: BusinessProfile = BusinessProfile()
 ) {
+    val context = LocalContext.current
     var showCreateSheet by remember { mutableStateOf(false) }
     var selectedInvoiceForDetail by remember { mutableStateOf<InvoiceEntity?>(null) }
 
@@ -120,14 +127,42 @@ fun InvoicesScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Search Input
-            PaddingValues(horizontal = 16.dp, vertical = 8.dp).let {
-                Box(modifier = Modifier.padding(it)) {
+            // Search Input & CSV Export Action
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
                     SearchBar(
                         query = searchQuery,
                         onQueryChange = onSearchChange,
                         placeholder = "Search by invoice # or client name..."
                     )
+                }
+                OutlinedButton(
+                    onClick = {
+                        InvoiceCsvExporter.exportAndShareCsv(
+                            context = context,
+                            invoices = filteredInvoices,
+                            fileNamePrefix = "Oistars_Invoices_${selectedFilter}",
+                            businessProfile = businessProfile
+                        )
+                    },
+                    enabled = filteredInvoices.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("invoices_export_csv_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Export CSV",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("CSV", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
@@ -194,7 +229,8 @@ fun InvoicesScreen(
                             invoice = invoice,
                             onClick = { selectedInvoiceForDetail = invoice },
                             onMarkAsPaid = { onMarkAsPaid(invoice) },
-                            onPayWithStripe = onPayWithStripe?.let { payHandler -> { payHandler(invoice) } }
+                            onPayWithStripe = onPayWithStripe?.let { payHandler -> { payHandler(invoice) } },
+                            businessProfile = businessProfile
                         )
                     }
                 }
@@ -254,7 +290,8 @@ fun InvoicesScreen(
                     payHandler(invoice)
                     selectedInvoiceForDetail = null
                 }
-            }
+            },
+            businessProfile = businessProfile
         )
     }
 }
@@ -266,6 +303,7 @@ fun InvoiceListItemCard(
     onMarkAsPaid: () -> Unit,
     onSelectClient: ((String) -> Unit)? = null,
     onPayWithStripe: (() -> Unit)? = null,
+    businessProfile: BusinessProfile = BusinessProfile(),
     modifier: Modifier = Modifier
 ) {
     var showExportPdf by remember { mutableStateOf(false) }
@@ -375,15 +413,13 @@ fun InvoiceListItemCard(
                 ) {
                     IconButton(
                         onClick = { showExportPdf = true },
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("invoice_card_pdf_btn_${invoice.id}")
+                        modifier = Modifier.testTag("invoice_card_pdf_btn_${invoice.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Description,
                             contentDescription = "Export PDF",
                             tint = OceanBlue,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -423,7 +459,8 @@ fun InvoiceListItemCard(
     if (showExportPdf) {
         ExportPdfDialog(
             invoice = invoice,
-            onDismissRequest = { showExportPdf = false }
+            onDismissRequest = { showExportPdf = false },
+            businessProfile = businessProfile
         )
     }
 }

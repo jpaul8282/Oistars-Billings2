@@ -1,36 +1,51 @@
 package com.example
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,15 +54,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,22 +84,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.firebase.FirebaseAuthManager
 import com.example.data.firebase.FirestoreSyncManager
-import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.launch
+import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.ui.screens.AccountSettingsScreen
-import com.example.ui.screens.ClientDashboardScreen
-import com.example.ui.screens.ClientsScreen
-import com.example.ui.screens.FirestoreClientsScreen
 import com.example.ui.screens.ClientDetailModal
+import com.example.ui.screens.ClientsScreen
 import com.example.ui.screens.CreateInvoiceSheet
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InvoicesScreen
@@ -88,18 +109,18 @@ import com.example.ui.screens.OwnerPayoutScreen
 import com.example.ui.screens.SecurityOperationsScreen
 import com.example.ui.screens.StoreCatalogScreen
 import com.example.ui.screens.SubscriptionsScreen
-import com.example.ui.theme.AccentGold
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.viewmodel.ActiveStripePaymentSession
 import com.example.ui.viewmodel.BillingViewModel
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Storefront
+import com.example.util.BiometricAuthHelper
+import com.example.util.BiometricAvailability
+import com.google.firebase.auth.FirebaseAuth
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
+import kotlinx.coroutines.launch
 
 enum class NavigationDestination(val title: String, val icon: ImageVector, val tag: String) {
     DASHBOARD("Home", Icons.Default.Dashboard, "nav_dashboard"),
@@ -111,7 +132,7 @@ enum class NavigationDestination(val title: String, val icon: ImageVector, val t
     SETTINGS("Settings", Icons.Default.Settings, "nav_settings")
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var paymentSheet: PaymentSheet? = null
     private var activeResultHandler: ((PaymentSheetResult) -> Unit)? = null
 
@@ -121,14 +142,20 @@ class MainActivity : ComponentActivity() {
             activeResultHandler?.invoke(result)
         }.build(this)
 
+        val profileStore = BusinessProfileStore(applicationContext)
+        val initialDarkTheme = profileStore.load().isDarkTheme
+
         enableEdgeToEdge()
         setContent {
-            var isDarkTheme by remember { mutableStateOf(false) }
+            var isDarkTheme by remember { mutableStateOf(initialDarkTheme) }
 
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 AuthGatedBillingRoot(
                     isDarkTheme = isDarkTheme,
-                    onToggleDarkTheme = { isDarkTheme = it },
+                    onToggleDarkTheme = { enabled ->
+                        isDarkTheme = enabled
+                        profileStore.setDarkTheme(enabled)
+                    },
                     onPresentStripePaymentSheet = { session, onResult ->
                         activeResultHandler = onResult
                         PaymentConfiguration.init(applicationContext, session.publishableKey)
@@ -221,12 +248,76 @@ fun MainBillingApp(
     onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val firestoreSyncManager = remember { FirestoreSyncManager(context) }
     var syncStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isClientCloudSyncing by remember { mutableStateOf(false) }
 
-    var userEmail by remember(currentUserId) { mutableStateOf(initialUserEmail) }
-    var userName by remember(currentUserId) { mutableStateOf(initialUserName) }
+    val businessProfile by viewModel.businessProfile.collectAsStateWithLifecycle()
+
+    var userEmail by remember(currentUserId, businessProfile.billingOwnerEmail) {
+        mutableStateOf(businessProfile.billingOwnerEmail.ifBlank { initialUserEmail })
+    }
+    var userName by remember(currentUserId, businessProfile.billingOwnerName) {
+        mutableStateOf(businessProfile.billingOwnerName.ifBlank { initialUserName })
+    }
+
+    var isAppLocked by remember(currentUserId) { mutableStateOf(businessProfile.biometricLock) }
+    var lockErrorMessage by remember { mutableStateOf<String?>(null) }
+    var wasStopped by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, businessProfile.biometricLock) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> wasStopped = true
+                Lifecycle.Event.ON_START -> {
+                    if (wasStopped && businessProfile.biometricLock) {
+                        isAppLocked = true
+                    }
+                    wasStopped = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun requestBiometricUnlock() {
+        val host = activity
+        if (host == null) {
+            isAppLocked = false
+            return
+        }
+        val availability = BiometricAuthHelper.checkAvailability(host)
+        if (availability != BiometricAvailability.AVAILABLE) {
+            lockErrorMessage = if (availability == BiometricAvailability.NONE_ENROLLED) {
+                "No biometric or device PIN enrolled. Add one in Android Settings or sign out."
+            } else {
+                "Biometric hardware unavailable on this device."
+            }
+            return
+        }
+        lockErrorMessage = null
+        BiometricAuthHelper.authenticate(
+            activity = host,
+            title = "Unlock Oistars Billings",
+            subtitle = "Confirm identity to view billing, payouts, and client records",
+            onSuccess = {
+                isAppLocked = false
+                lockErrorMessage = null
+            },
+            onError = { msg -> lockErrorMessage = msg }
+        )
+    }
+
+    LaunchedEffect(isAppLocked) {
+        if (isAppLocked && activity != null) {
+            requestBiometricUnlock()
+        }
+    }
 
     var currentDestination by remember { mutableStateOf(NavigationDestination.DASHBOARD) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -293,7 +384,6 @@ fun MainBillingApp(
     var clientForNewInvoice by remember { mutableStateOf<ClientEntity?>(null) }
     var showCreateInvoiceSheet by remember { mutableStateOf(false) }
     var selectedClientForDetail by remember { mutableStateOf<ClientEntity?>(null) }
-    var clientSubTab by remember { mutableStateOf(0) } // 0: Firestore Clients, 1: Cloud Metrics, 2: Local Ledger
 
     // Feedback Toast Snackbar
     LaunchedEffect(userFeedbackMessage) {
@@ -325,8 +415,24 @@ fun MainBillingApp(
         return
     }
 
+    if (isAppLocked && businessProfile.biometricLock) {
+        BiometricLockOverlay(
+            ownerName = businessProfile.billingOwnerName,
+            errorMessage = lockErrorMessage,
+            onUnlock = { requestBiometricUnlock() },
+            onSignOut = {
+                isAppLocked = false
+                onSignOut()
+            }
+        )
+        return
+    }
+
     val overdueCount = metrics.overdueInvoicesCount
     val activeSecurityAlerts = securityPostureMetrics.activeThreatsCount
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -409,9 +515,10 @@ fun MainBillingApp(
                         )
                     }
 
-                    // User Profile / Settings Avatar Shortcut
+                    // User Profile / Settings Avatar Shortcut (48dp min touch target)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .padding(end = 12.dp)
                             .size(34.dp)
                             .clip(CircleShape)
@@ -420,7 +527,7 @@ fun MainBillingApp(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = userName.take(2).uppercase(),
+                            text = businessProfile.ownerInitials,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -439,6 +546,7 @@ fun MainBillingApp(
             }
         },
         bottomBar = {
+            if (!useNavigationRail) {
             Column {
                 HorizontalDivider(
                     thickness = 1.dp,
@@ -493,11 +601,71 @@ fun MainBillingApp(
                     }
                 }
             }
+            }
         }
     ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (useNavigationRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .testTag("adaptive_navigation_rail")
+                ) {
+                    NavigationDestination.entries.forEach { destination ->
+                        val selected = currentDestination == destination
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { currentDestination = destination },
+                            icon = {
+                                if (destination == NavigationDestination.INVOICES && overdueCount > 0) {
+                                    BadgedBox(badge = {
+                                        Badge(containerColor = StatusOverdue) {
+                                            Text("$overdueCount", fontSize = 10.sp, color = Color.White)
+                                        }
+                                    }) {
+                                        Icon(destination.icon, contentDescription = destination.title)
+                                    }
+                                } else if (destination == NavigationDestination.STORE && cart.itemCount > 0) {
+                                    BadgedBox(badge = {
+                                        Badge(containerColor = OceanBlue) {
+                                            Text("${cart.itemCount}", fontSize = 10.sp, color = Color.White)
+                                        }
+                                    }) {
+                                        Icon(destination.icon, contentDescription = destination.title)
+                                    }
+                                } else {
+                                    Icon(destination.icon, contentDescription = destination.title)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = destination.title,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = OceanBlue,
+                                selectedTextColor = OceanBlue,
+                                indicatorColor = OceanBlue.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier.testTag("${destination.tag}_rail")
+                        )
+                    }
+                }
+                VerticalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                )
+            }
         Crossfade(
             targetState = currentDestination,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.weight(1f),
             label = "ScreenTransition"
         ) { destination ->
             when (destination) {
@@ -536,7 +704,8 @@ fun MainBillingApp(
                             )
                         },
                         stripePublishableState = stripePublishableState,
-                        onPayInvoiceWithStripe = { viewModel.startInvoiceStripePayment(it) }
+                        onPayInvoiceWithStripe = { viewModel.startInvoiceStripePayment(it) },
+                        businessProfile = businessProfile
                     )
                 }
 
@@ -567,7 +736,8 @@ fun MainBillingApp(
                             )
                         },
                         stripePublishableState = stripePublishableState,
-                        onPayWithStripe = { viewModel.startInvoiceStripePayment(it) }
+                        onPayWithStripe = { viewModel.startInvoiceStripePayment(it) },
+                        businessProfile = businessProfile
                     )
                 }
 
@@ -591,91 +761,55 @@ fun MainBillingApp(
                 }
 
                 NavigationDestination.CLIENTS -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        TabRow(
-                            selectedTabIndex = clientSubTab,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = OceanBlue
-                        ) {
-                            Tab(
-                                selected = clientSubTab == 0,
-                                onClick = { clientSubTab = 0 },
-                                text = { Text("Firestore Clients", fontWeight = FontWeight.SemiBold) },
-                                icon = { Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                modifier = Modifier.testTag("tab_firestore_clients_list")
-                            )
-                            Tab(
-                                selected = clientSubTab == 1,
-                                onClick = { clientSubTab = 1 },
-                                text = { Text("Cloud Metrics", fontWeight = FontWeight.SemiBold) },
-                                icon = { Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                modifier = Modifier.testTag("tab_firestore_client_dashboard")
-                            )
-                            Tab(
-                                selected = clientSubTab == 2,
-                                onClick = { clientSubTab = 2 },
-                                text = { Text("Local Ledger", fontWeight = FontWeight.SemiBold) },
-                                icon = { Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                modifier = Modifier.testTag("tab_local_client_ledger")
-                            )
-                        }
-
-                        when (clientSubTab) {
-                            0 -> {
-                                FirestoreClientsScreen(
-                                    userId = currentUserId,
-                                    firestoreSyncManager = firestoreSyncManager,
-                                    fallbackClients = clients,
-                                    fallbackInvoices = invoices,
-                                    onClientSelected = { firestoreClient ->
-                                        selectedClientForDetail = firestoreClient.toLocalEntity()
-                                    },
-                                    onCreateInvoiceForClient = { clientId, clientName ->
-                                        val entity = clients.find { it.id == clientId } ?: ClientEntity(
-                                            id = clientId,
-                                            name = clientName
-                                        )
-                                        clientForNewInvoice = entity
-                                        showCreateInvoiceSheet = true
-                                    },
-                                    modifier = Modifier.fillMaxSize()
+                    ClientsScreen(
+                        clients = clients,
+                        invoices = invoices,
+                        onSaveClient = { id, name, contact, email, phone, tax, address, country, currency, terms, notes ->
+                            viewModel.saveClient(id, name, contact, email, phone, tax, address, country, currency, terms, notes)
+                        },
+                        onDeleteClient = { client ->
+                            val host = activity
+                            if (businessProfile.biometricLock && host != null &&
+                                BiometricAuthHelper.checkAvailability(host) == BiometricAvailability.AVAILABLE
+                            ) {
+                                BiometricAuthHelper.authenticate(
+                                    activity = host,
+                                    title = "Confirm Delete Client",
+                                    subtitle = "Authenticate to delete ${client.name}",
+                                    onSuccess = { viewModel.deleteClient(client) },
+                                    onError = { msg ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Deletion cancelled: $msg")
+                                        }
+                                    }
                                 )
+                            } else {
+                                viewModel.deleteClient(client)
                             }
-                            1 -> {
-                                ClientDashboardScreen(
-                                    userId = currentUserId,
-                                    billingOwnerName = userName,
-                                    firestoreSyncManager = firestoreSyncManager,
-                                    localClients = clients,
-                                    localInvoices = invoices,
-                                    onCreateInvoiceForClient = { clientId, clientName ->
-                                        val entity = clients.find { it.id == clientId } ?: ClientEntity(
-                                            id = clientId,
-                                            name = clientName
-                                        )
-                                        clientForNewInvoice = entity
-                                        showCreateInvoiceSheet = true
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                        },
+                        onCreateInvoiceForClient = { client ->
+                            clientForNewInvoice = client
+                            showCreateInvoiceSheet = true
+                        },
+                        onSyncCloudClients = {
+                            coroutineScope.launch {
+                                isClientCloudSyncing = true
+                                syncStatusMessage = "Syncing ${clients.size} clients with Cloud Firestore..."
+                                val res = firestoreSyncManager.syncClientsToCloud(currentUserId, clients, invoices)
+                                isClientCloudSyncing = false
+                                res.onSuccess {
+                                    syncStatusMessage = "Synced ${clients.size} clients with Cloud Firestore"
+                                    snackbarHostState.showSnackbar("Clients synced to Cloud Firestore")
+                                }.onFailure { err ->
+                                    syncStatusMessage = "Sync error: ${err.localizedMessage ?: "Network error"}"
+                                    snackbarHostState.showSnackbar("Client sync failed: ${err.localizedMessage ?: "Error"}")
+                                }
                             }
-                            else -> {
-                                ClientsScreen(
-                                    clients = clients,
-                                    invoices = invoices,
-                                    onSaveClient = { id, name, contact, email, phone, tax, address, country, currency, terms, notes ->
-                                        viewModel.saveClient(id, name, contact, email, phone, tax, address, country, currency, terms, notes)
-                                    },
-                                    onDeleteClient = { viewModel.deleteClient(it) },
-                                    onCreateInvoiceForClient = { client ->
-                                        clientForNewInvoice = client
-                                        showCreateInvoiceSheet = true
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
+                        },
+                        cloudSyncStatusMessage = syncStatusMessage,
+                        isCloudSyncing = isClientCloudSyncing,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 NavigationDestination.PAYOUTS -> {
@@ -722,10 +856,11 @@ fun MainBillingApp(
                         onSaveAutoPayoutRules = { enabled, schedule, minThreshold, reserveFloat ->
                             viewModel.saveAutoPayoutRules(enabled, schedule, minThreshold, reserveFloat)
                         },
-                        onExecuteAutoSweepNow = { viewModel.executeAutoSweepNow(userName) },
+                        onExecuteAutoSweepNow = { viewModel.executeAutoSweepNow(businessProfile.billingOwnerName) },
                         syncStatusMessage = syncStatusMessage,
-                        ownerName = userName,
-                        ownerEmail = userEmail,
+                        ownerName = businessProfile.billingOwnerName,
+                        ownerEmail = businessProfile.billingOwnerEmail,
+                        businessProfile = businessProfile,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -744,12 +879,48 @@ fun MainBillingApp(
 
                 NavigationDestination.SETTINGS -> {
                     AccountSettingsScreen(
-                        userEmail = userEmail,
-                        userName = userName,
+                        userEmail = businessProfile.billingOwnerEmail,
+                        userName = businessProfile.billingOwnerName,
                         onUpdateUserName = { userName = it },
                         onUpdateUserEmail = { userEmail = it },
+                        businessProfile = businessProfile,
+                        onSaveBusinessProfile = { updated ->
+                            viewModel.saveBusinessProfile(updated)
+                            userName = updated.billingOwnerName
+                            userEmail = updated.billingOwnerEmail
+                        },
+                        onToggleAutoEmailReceipts = { enabled ->
+                            viewModel.setAutoEmailReceiptsPreference(enabled)
+                        },
+                        onToggleBiometricLock = { enabled ->
+                            val host = activity
+                            if (!enabled && businessProfile.biometricLock && host != null &&
+                                BiometricAuthHelper.checkAvailability(host) == BiometricAvailability.AVAILABLE
+                            ) {
+                                BiometricAuthHelper.authenticate(
+                                    activity = host,
+                                    title = "Disable Biometric Lock",
+                                    subtitle = "Confirm identity to turn off app lock",
+                                    onSuccess = {
+                                        viewModel.setBiometricLockPreference(false)
+                                        isAppLocked = false
+                                    },
+                                    onError = { msg ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Lock kept enabled: $msg")
+                                        }
+                                    }
+                                )
+                            } else {
+                                viewModel.setBiometricLockPreference(enabled)
+                                if (!enabled) isAppLocked = false
+                            }
+                        },
                         isDarkTheme = isDarkTheme,
-                        onToggleDarkTheme = onToggleDarkTheme,
+                        onToggleDarkTheme = { enabled ->
+                            onToggleDarkTheme(enabled)
+                            viewModel.setDarkThemePreference(enabled)
+                        },
                         onLogout = {
                             onSignOut()
                         },
@@ -775,6 +946,8 @@ fun MainBillingApp(
                 }
             }
         }
+        }
+    }
     }
 
     // Modal sheet for creating invoice directly for a client
@@ -823,6 +996,110 @@ fun MainBillingApp(
                 viewModel.generateInvoiceFromSubscription(sub)
             }
         )
+    }
+}
+
+@Composable
+fun BiometricLockOverlay(
+    ownerName: String,
+    errorMessage: String?,
+    onUnlock: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("biometric_lock_overlay"),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(OceanBlue.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "App Locked",
+                            tint = OceanBlue,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Text(
+                        text = "Oistars Billings Locked",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Verify your identity to access billing, client records, and payouts for $ownerName.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!errorMessage.isNullOrBlank()) {
+                        Surface(
+                            color = StatusOverdue.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                color = StatusOverdue,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onUnlock,
+                        colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_biometric_unlock")
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Unlock with Biometrics", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_lock_sign_out")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sign Out")
+                    }
+                }
+            }
+        }
     }
 }
 

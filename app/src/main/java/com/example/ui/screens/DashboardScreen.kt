@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -76,12 +78,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.SubscriptionEntity
+import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceItem
 import com.example.data.model.Order
 import com.example.data.service.StripePublishableConfigState
 import com.example.ui.components.Formatters
 import com.example.ui.components.MetricStatCard
-import com.example.ui.components.MonthlyRevenueTrendChart
 import com.example.ui.components.RevenueChart
 import com.example.ui.components.QuickCreateInvoiceDialog
 import com.example.ui.screens.ClientDetailModal
@@ -129,7 +131,8 @@ fun DashboardScreen(
     ) -> Unit,
     modifier: Modifier = Modifier,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
-    onPayInvoiceWithStripe: ((InvoiceEntity) -> Unit)? = null
+    onPayInvoiceWithStripe: ((InvoiceEntity) -> Unit)? = null,
+    businessProfile: BusinessProfile = BusinessProfile()
 ) {
     var showQuickCreateDialog by remember { mutableStateOf(false) }
     var showCreateInvoiceSheet by remember { mutableStateOf(false) }
@@ -140,17 +143,21 @@ fun DashboardScreen(
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWideLayout = maxWidth >= 600.dp
+
         Column(
             modifier = Modifier
+                .widthIn(max = 1120.dp)
                 .fillMaxSize()
+                .align(Alignment.TopCenter)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
+            val heroCard: @Composable (Modifier) -> Unit = { cardModifier ->
             // Platform Hero Banner with Primary Financial Metrics
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
+                modifier = cardModifier
                     .testTag("dashboard_hero_card"),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
@@ -249,13 +256,12 @@ fun DashboardScreen(
                     }
                 }
             }
+            }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
+            val payoutCard: @Composable (Modifier) -> Unit = { cardModifier ->
             // Owner Payouts & Settlement Section (Bankwire & Wero)
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
+                modifier = cardModifier
                     .testTag("dashboard_owner_payout_card"),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
@@ -397,12 +403,19 @@ fun DashboardScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "ING Bank N.V. • NL43 INGB 0006 3721 46",
+                                        text = businessProfile.billingOwnerName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("dashboard_payout_beneficiary_text")
+                                    )
+                                    Text(
+                                        text = "${businessProfile.bankName} • ${businessProfile.formattedIban}",
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.sp
                                     )
                                     Text(
-                                        text = "BIC: INGBNL2A • EPI/Wero Active",
+                                        text = "BIC: ${businessProfile.normalizedBic} • EPI/Wero Active",
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -411,16 +424,16 @@ fun DashboardScreen(
 
                             IconButton(
                                 onClick = {
-                                    clipboardManager.setText(AnnotatedString("NL43INGB0006372146"))
-                                    Toast.makeText(context, "IBAN NL43INGB0006372146 copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    clipboardManager.setText(AnnotatedString(businessProfile.normalizedIban))
+                                    Toast.makeText(context, "IBAN ${businessProfile.normalizedIban} copied to clipboard", Toast.LENGTH_SHORT).show()
                                 },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.testTag("btn_dashboard_copy_iban")
                             ) {
                                 Icon(
                                     Icons.Default.ContentCopy,
                                     contentDescription = "Copy IBAN",
                                     tint = OceanBlue,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -459,6 +472,22 @@ fun DashboardScreen(
                         }
                     }
                 }
+            }
+            }
+
+            if (isWideLayout) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    heroCard(Modifier.weight(1f))
+                    payoutCard(Modifier.weight(1f))
+                }
+            } else {
+                heroCard(Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(14.dp))
+                payoutCard(Modifier.fillMaxWidth())
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -545,53 +574,96 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Metric Stat Cards Grid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricStatCard(
-                    title = "Revenue Collected",
-                    amount = metrics.totalPaid,
-                    icon = Icons.Default.CheckCircle,
-                    iconColor = StatusPaid,
-                    subtitle = "${metrics.paidInvoicesCount} invoices settled",
-                    modifier = Modifier.weight(1f).testTag("dashboard_stat_revenue_collected")
-                )
+            // Metric Stat Cards Grid (2x2 on phones, 4-across on tablets/foldables)
+            if (isWideLayout) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricStatCard(
+                        title = "Revenue Collected",
+                        amount = metrics.totalPaid,
+                        icon = Icons.Default.CheckCircle,
+                        iconColor = StatusPaid,
+                        subtitle = "${metrics.paidInvoicesCount} invoices settled",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_revenue_collected")
+                    )
 
-                MetricStatCard(
-                    title = "Outstanding Balance",
-                    amount = metrics.totalOutstanding,
-                    icon = Icons.Default.HourglassEmpty,
-                    iconColor = StatusPending,
-                    subtitle = "${metrics.pendingInvoicesCount + metrics.overdueInvoicesCount} awaiting payment",
-                    modifier = Modifier.weight(1f).testTag("dashboard_stat_outstanding")
-                )
-            }
+                    MetricStatCard(
+                        title = "Outstanding Balance",
+                        amount = metrics.totalOutstanding,
+                        icon = Icons.Default.HourglassEmpty,
+                        iconColor = StatusPending,
+                        subtitle = "${metrics.pendingInvoicesCount + metrics.overdueInvoicesCount} awaiting payment",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_outstanding")
+                    )
 
-            Spacer(modifier = Modifier.height(10.dp))
+                    MetricStatCard(
+                        title = "Monthly MRR",
+                        amount = metrics.monthlyRecurringRevenue,
+                        icon = Icons.Default.Autorenew,
+                        iconColor = OceanBlue,
+                        subtitle = "${metrics.activeSubscriptionsCount} active subscriptions",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_mrr")
+                    )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricStatCard(
-                    title = "Monthly MRR",
-                    amount = metrics.monthlyRecurringRevenue,
-                    icon = Icons.Default.Autorenew,
-                    iconColor = OceanBlue,
-                    subtitle = "${metrics.activeSubscriptionsCount} active subscriptions",
-                    modifier = Modifier.weight(1f).testTag("dashboard_stat_mrr")
-                )
+                    MetricStatCard(
+                        title = "Overdue Balances",
+                        amount = metrics.totalOverdue,
+                        icon = Icons.Default.Warning,
+                        iconColor = StatusOverdue,
+                        subtitle = "${metrics.overdueInvoicesCount} invoices past due",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_overdue")
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricStatCard(
+                        title = "Revenue Collected",
+                        amount = metrics.totalPaid,
+                        icon = Icons.Default.CheckCircle,
+                        iconColor = StatusPaid,
+                        subtitle = "${metrics.paidInvoicesCount} invoices settled",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_revenue_collected")
+                    )
 
-                MetricStatCard(
-                    title = "Overdue Balances",
-                    amount = metrics.totalOverdue,
-                    icon = Icons.Default.Warning,
-                    iconColor = StatusOverdue,
-                    subtitle = "${metrics.overdueInvoicesCount} invoices past due",
-                    modifier = Modifier.weight(1f).testTag("dashboard_stat_overdue")
-                )
+                    MetricStatCard(
+                        title = "Outstanding Balance",
+                        amount = metrics.totalOutstanding,
+                        icon = Icons.Default.HourglassEmpty,
+                        iconColor = StatusPending,
+                        subtitle = "${metrics.pendingInvoicesCount + metrics.overdueInvoicesCount} awaiting payment",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_outstanding")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricStatCard(
+                        title = "Monthly MRR",
+                        amount = metrics.monthlyRecurringRevenue,
+                        icon = Icons.Default.Autorenew,
+                        iconColor = OceanBlue,
+                        subtitle = "${metrics.activeSubscriptionsCount} active subscriptions",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_mrr")
+                    )
+
+                    MetricStatCard(
+                        title = "Overdue Balances",
+                        amount = metrics.totalOverdue,
+                        icon = Icons.Default.Warning,
+                        iconColor = StatusOverdue,
+                        subtitle = "${metrics.overdueInvoicesCount} invoices past due",
+                        modifier = Modifier.weight(1f).testTag("dashboard_stat_overdue")
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -626,10 +698,9 @@ fun DashboardScreen(
                             )
                         }
                         IconButton(
-                            onClick = onDismissOrderAlert,
-                            modifier = Modifier.size(24.dp)
+                            onClick = onDismissOrderAlert
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -891,7 +962,8 @@ fun DashboardScreen(
                         onSelectClient = { clientId ->
                             val cl = clients.find { it.id == clientId || it.name.equals(invoice.clientName, ignoreCase = true) }
                             cl?.let { selectedClientForDetail = it }
-                        }
+                        },
+                        businessProfile = businessProfile
                     )
                 }
             }
@@ -982,7 +1054,8 @@ fun DashboardScreen(
                     payHandler(invoice)
                     selectedInvoiceForDetail = null
                 }
-            }
+            },
+            businessProfile = businessProfile
         )
     }
 

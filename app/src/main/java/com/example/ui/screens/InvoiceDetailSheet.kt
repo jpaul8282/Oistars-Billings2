@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.InvoiceEntity
+import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceStatus
 import com.example.data.service.InvoiceCommunicationTone
 import com.example.data.service.StripePublishableConfigState
@@ -72,6 +73,7 @@ import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.example.util.InvoiceCsvExporter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +84,8 @@ fun InvoiceDetailSheet(
     onRecordPayment: (InvoiceEntity, Double, String, String, String) -> Unit,
     onDelete: (InvoiceEntity) -> Unit,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
-    onPayWithStripe: ((InvoiceEntity) -> Unit)? = null
+    onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
+    businessProfile: BusinessProfile = BusinessProfile()
 ) {
     val context = LocalContext.current
     var showPaymentDialog by remember { mutableStateOf(false) }
@@ -178,7 +181,7 @@ fun InvoiceDetailSheet(
                                 letterSpacing = 1.sp
                             )
                             Text(
-                                text = "Oistars Webshop Brands Inc.\nAmsterdam, Netherlands\nVAT: NL864192083B01",
+                                text = "${businessProfile.legalName}\n${businessProfile.businessAddress}\nKvK: ${businessProfile.kvkNumber} • VAT: ${businessProfile.vatNumber}",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 16.sp
@@ -441,7 +444,7 @@ fun InvoiceDetailSheet(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            shareInvoiceSummary(context, invoice)
+                            shareInvoiceSummary(context, invoice, businessProfile)
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -486,27 +489,60 @@ fun InvoiceDetailSheet(
                     )
                 }
 
-                // Primary Export PDF action
-                Button(
-                    onClick = { showExportPdfDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("detail_export_pdf_btn"),
-                    shape = RoundedCornerShape(10.dp)
+                // Primary Export PDF & CSV actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Description,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Export Invoice as PDF",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Button(
+                        onClick = { showExportPdfDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("detail_export_pdf_btn"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Description,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Export PDF",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            InvoiceCsvExporter.exportAndShareCsv(
+                                context = context,
+                                invoices = listOf(invoice),
+                                fileNamePrefix = "Invoice_${invoice.id}",
+                                businessProfile = businessProfile
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("detail_export_csv_btn"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Receipt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = OceanBlue
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Export CSV",
+                            fontWeight = FontWeight.Bold,
+                            color = OceanBlue
+                        )
+                    }
                 }
             }
         }
@@ -515,7 +551,8 @@ fun InvoiceDetailSheet(
     if (showExportPdfDialog) {
         ExportPdfDialog(
             invoice = invoice,
-            onDismissRequest = { showExportPdfDialog = false }
+            onDismissRequest = { showExportPdfDialog = false },
+            businessProfile = businessProfile
         )
     }
 
@@ -576,7 +613,11 @@ fun InvoiceDetailSheet(
     }
 }
 
-private fun shareInvoiceSummary(context: Context, invoice: InvoiceEntity) {
+private fun shareInvoiceSummary(
+    context: Context,
+    invoice: InvoiceEntity,
+    businessProfile: BusinessProfile = BusinessProfile()
+) {
     val itemsSummary = invoice.items.joinToString("\n") {
         "- ${it.description} (${it.quantity} x ${Formatters.formatCurrency(it.unitPrice, invoice.currency)}) = ${Formatters.formatCurrency(it.totalAmount, invoice.currency)}"
     }
@@ -599,9 +640,11 @@ private fun shareInvoiceSummary(context: Context, invoice: InvoiceEntity) {
         Balance Due: ${Formatters.formatCurrency(invoice.balanceDue, invoice.currency)}
         
         Payment Details:
-        Oistars Webshop Brands Inc. (Amsterdam)
-        IBAN: NL43INGB0006372146
-        BIC: INGBNL2A
+        ${businessProfile.legalName} (${businessProfile.businessAddress})
+        Beneficiary: ${businessProfile.billingOwnerName}
+        Bank: ${businessProfile.bankName}
+        IBAN: ${businessProfile.normalizedIban}
+        BIC: ${businessProfile.normalizedBic}
     """.trimIndent()
 
     val sendIntent = Intent(Intent.ACTION_SEND).apply {

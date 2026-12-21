@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,12 +65,16 @@ import com.example.ui.theme.NavyLight
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusDraftBg
+import com.example.ui.theme.StatusDraftDark
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusOverdueBg
+import com.example.ui.theme.StatusOverdueDark
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPaidBg
+import com.example.ui.theme.StatusPaidDark
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingBg
+import com.example.ui.theme.StatusPendingDark
 import kotlin.math.abs
 
 /**
@@ -95,24 +100,45 @@ fun InvoicePreviewCard(
         label = "expand_rotation"
     )
 
-    // ING.nl inspired color mapping for initial avatars
-    val avatarColors = listOf(
-        OceanBlue to Color(0xFFFFF1E8),
-        NavyDark to Color(0xFFE9EBF8),
-        NavyLight to Color(0xFFEEEFFF),
-        Color(0xFF007B83) to Color(0xFFE0F4F5),
-        Color(0xFF059669) to Color(0xFFD1FAE5)
-    )
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    // ING.nl inspired color mapping for initial avatars (dark-mode safe translucent tints)
+    val avatarColors = if (isDark) {
+        listOf(
+            Color(0xFFFF9B5E) to Color(0xFFFF6200).copy(alpha = 0.22f),
+            Color(0xFFBAC3FF) to Color(0xFF6366F1).copy(alpha = 0.24f),
+            Color(0xFF93C5FD) to Color(0xFF3B82F6).copy(alpha = 0.22f),
+            Color(0xFF5EEAD4) to Color(0xFF007B83).copy(alpha = 0.28f),
+            StatusPaidDark to StatusPaidDark.copy(alpha = 0.20f)
+        )
+    } else {
+        listOf(
+            OceanBlue to Color(0xFFFFF1E8),
+            NavyDark to Color(0xFFE9EBF8),
+            NavyLight to Color(0xFFEEEFFF),
+            Color(0xFF007B83) to Color(0xFFE0F4F5),
+            Color(0xFF059669) to Color(0xFFD1FAE5)
+        )
+    }
     val colorIndex = abs(invoice.clientName.hashCode()) % avatarColors.size
     val (avatarTextColor, avatarBgColor) = avatarColors[colorIndex]
     val clientInitial = invoice.clientName.trim().firstOrNull()?.uppercase() ?: "I"
 
     // High Density Status Badge Colors
-    val (statusTextColor, statusBgColor) = when (invoice.invoiceStatus) {
-        InvoiceStatus.PAID -> Color(0xFF006E1C) to Color(0xFFC4F1B9)
-        InvoiceStatus.PENDING -> Color(0xFFB3261E) to Color(0xFFFFDAD6)
-        InvoiceStatus.OVERDUE -> Color(0xFFB3261E) to Color(0xFFFFDAD6)
-        InvoiceStatus.DRAFT -> Color(0xFF44474E) to Color(0xFFE1E2EC)
+    val (statusTextColor, statusBgColor) = if (isDark) {
+        when (invoice.invoiceStatus) {
+            InvoiceStatus.PAID -> StatusPaidDark to StatusPaidDark.copy(alpha = 0.20f)
+            InvoiceStatus.PENDING -> StatusPendingDark to StatusPendingDark.copy(alpha = 0.20f)
+            InvoiceStatus.OVERDUE -> StatusOverdueDark to StatusOverdueDark.copy(alpha = 0.20f)
+            InvoiceStatus.DRAFT -> StatusDraftDark to StatusDraftDark.copy(alpha = 0.18f)
+        }
+    } else {
+        when (invoice.invoiceStatus) {
+            InvoiceStatus.PAID -> StatusPaid to StatusPaidBg
+            InvoiceStatus.PENDING -> StatusPending to StatusPendingBg
+            InvoiceStatus.OVERDUE -> StatusOverdue to StatusOverdueBg
+            InvoiceStatus.DRAFT -> StatusDraft to StatusDraftBg
+        }
     }
 
     Card(

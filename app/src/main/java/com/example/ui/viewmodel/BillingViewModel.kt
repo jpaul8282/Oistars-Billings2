@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
+import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.PaymentEntity
@@ -12,6 +13,7 @@ import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
 import com.example.data.local.SubscriptionEntity
 import com.example.data.model.BillingInterval
+import com.example.data.model.BusinessProfile
 import com.example.data.model.ClientActivityItem
 import com.example.data.model.ClientActivityType
 import com.example.data.model.InvoiceItem
@@ -127,6 +129,32 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     val aiBillingService = AiBillingCommunicationService(application)
     private val payoutLiveService = PayoutLiveService(application)
     private val securityDefenseService = SecurityDefenseService(application)
+    private val businessProfileStore = BusinessProfileStore(application)
+
+    private val _businessProfile = MutableStateFlow(businessProfileStore.load())
+    val businessProfile: StateFlow<BusinessProfile> = _businessProfile.asStateFlow()
+
+    fun saveBusinessProfile(profile: BusinessProfile): BusinessProfile {
+        val persisted = businessProfileStore.save(profile)
+        _businessProfile.value = persisted
+        _userFeedbackMessage.value = "Business & payout settings saved and synced."
+        return persisted
+    }
+
+    fun setDarkThemePreference(enabled: Boolean) {
+        businessProfileStore.setDarkTheme(enabled)
+        _businessProfile.value = _businessProfile.value.copy(isDarkTheme = enabled)
+    }
+
+    fun setBiometricLockPreference(enabled: Boolean) {
+        businessProfileStore.setBiometricLock(enabled)
+        _businessProfile.value = _businessProfile.value.copy(biometricLock = enabled)
+    }
+
+    fun setAutoEmailReceiptsPreference(enabled: Boolean) {
+        businessProfileStore.setAutoEmailReceipts(enabled)
+        _businessProfile.value = _businessProfile.value.copy(autoEmailReceipts = enabled)
+    }
 
     private fun authenticatedUidOrNull(): String? =
         FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }

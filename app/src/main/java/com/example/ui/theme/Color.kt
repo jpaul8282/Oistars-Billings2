@@ -41,3 +41,10 @@ val SurfaceDark = Color(0xFF161A2B)
 val SurfaceVariantDark = Color(0xFF21273E)
 val BackgroundDark = Color(0xFF0D101B)
 val OutlineDark = Color(0xFF313957)
+
+// High-contrast dark-mode status foregrounds (WCAG AA+ on dark surfaces)
+val StatusPaidDark = Color(0xFF34D399)
+val StatusPendingDark = Color(0xFFFBBF24)
+val StatusOverdueDark = Color(0xFFF87171)
+val StatusDraftDark = Color(0xFFCBD5E1)
+

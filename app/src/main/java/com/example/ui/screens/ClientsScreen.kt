@@ -73,6 +73,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.InvoiceStatus
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.graphics.luminance
 import com.example.ui.components.Formatters
 import com.example.ui.components.SearchBar
 import com.example.ui.components.StatusBadge
@@ -80,12 +84,16 @@ import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusDraftBg
+import com.example.ui.theme.StatusDraftDark
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusOverdueBg
+import com.example.ui.theme.StatusOverdueDark
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPaidBg
+import com.example.ui.theme.StatusPaidDark
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingBg
+import com.example.ui.theme.StatusPendingDark
 
 enum class ClientViewMode {
     TABLE,
@@ -111,8 +119,18 @@ fun ClientsScreen(
     ) -> Unit,
     onDeleteClient: (ClientEntity) -> Unit,
     onCreateInvoiceForClient: (ClientEntity) -> Unit,
+    onSyncCloudClients: (() -> Unit)? = null,
+    cloudSyncStatusMessage: String? = null,
+    isCloudSyncing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val paidFg = if (isDark) StatusPaidDark else StatusPaid
+    val paidBg = if (isDark) StatusPaidDark.copy(alpha = 0.20f) else StatusPaidBg
+    val pendingFg = if (isDark) StatusPendingDark else StatusPending
+    val pendingBg = if (isDark) StatusPendingDark.copy(alpha = 0.20f) else StatusPendingBg
+    val overdueFg = if (isDark) StatusOverdueDark else StatusOverdue
+    val overdueBg = if (isDark) StatusOverdueDark.copy(alpha = 0.20f) else StatusOverdueBg
     var searchQuery by remember { mutableStateOf("") }
     var selectedStatusFilter by remember { mutableStateOf("ALL") } // ALL, OVERDUE, PENDING, PAID
     var viewMode by remember { mutableStateOf(ClientViewMode.TABLE) }
@@ -171,6 +189,66 @@ fun ClientsScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Unified Cloud Sync Header Bar (replaces the old 3-tab client view switcher)
+            if (onSyncCloudClients != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("clients_cloud_sync_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isCloudSyncing) Icons.Default.CloudSync else Icons.Default.CloudDone,
+                                contentDescription = "Cloud Sync Status",
+                                tint = paidFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "${clients.size} clients • ${Formatters.formatCurrency(invoices.sumOf { it.balanceDue })} open",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = cloudSyncStatusMessage ?: "Unified ledger synced with Cloud Firestore",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onSyncCloudClients,
+                            enabled = !isCloudSyncing,
+                            modifier = Modifier.testTag("clients_sync_cloud_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Sync clients with Firestore",
+                                tint = OceanBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Search Input shown when in Cards View mode (In Table mode, it's integrated at the top of the table)
             if (viewMode == ClientViewMode.CARDS) {
                 PaddingValues(horizontal = 16.dp, vertical = 6.dp).let {
@@ -216,8 +294,8 @@ fun ClientsScreen(
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StatusOverdueBg,
-                            selectedLabelColor = StatusOverdue
+                            selectedContainerColor = overdueBg,
+                            selectedLabelColor = overdueFg
                         )
                     )
 
@@ -226,14 +304,14 @@ fun ClientsScreen(
                         onClick = { selectedStatusFilter = "PENDING" },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPending))
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(pendingFg))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Pending ($pendingClientsCount)", fontSize = 12.sp)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StatusPendingBg,
-                            selectedLabelColor = StatusPending
+                            selectedContainerColor = pendingBg,
+                            selectedLabelColor = pendingFg
                         )
                     )
 
@@ -242,14 +320,14 @@ fun ClientsScreen(
                         onClick = { selectedStatusFilter = "PAID" },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPaid))
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(paidFg))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Settled ($settledClientsCount)", fontSize = 12.sp)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StatusPaidBg,
-                            selectedLabelColor = StatusPaid
+                            selectedContainerColor = paidBg,
+                            selectedLabelColor = paidFg
                         )
                     )
                 }
@@ -265,7 +343,6 @@ fun ClientsScreen(
                         IconButton(
                             onClick = { viewMode = ClientViewMode.TABLE },
                             modifier = Modifier
-                                .size(32.dp)
                                 .then(
                                     if (viewMode == ClientViewMode.TABLE)
                                         Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
@@ -277,14 +354,13 @@ fun ClientsScreen(
                                 Icons.Default.TableChart,
                                 contentDescription = "Table View",
                                 tint = if (viewMode == ClientViewMode.TABLE) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
                         IconButton(
                             onClick = { viewMode = ClientViewMode.CARDS },
                             modifier = Modifier
-                                .size(32.dp)
                                 .then(
                                     if (viewMode == ClientViewMode.CARDS)
                                         Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
@@ -296,7 +372,7 @@ fun ClientsScreen(
                                 Icons.Default.ViewAgenda,
                                 contentDescription = "Cards View",
                                 tint = if (viewMode == ClientViewMode.CARDS) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -462,6 +538,16 @@ fun ClientInvoiceStatusBadges(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val paidFg = if (isDark) StatusPaidDark else StatusPaid
+    val paidBg = if (isDark) StatusPaidDark.copy(alpha = 0.20f) else StatusPaidBg
+    val pendingFg = if (isDark) StatusPendingDark else StatusPending
+    val pendingBg = if (isDark) StatusPendingDark.copy(alpha = 0.20f) else StatusPendingBg
+    val overdueFg = if (isDark) StatusOverdueDark else StatusOverdue
+    val overdueBg = if (isDark) StatusOverdueDark.copy(alpha = 0.20f) else StatusOverdueBg
+    val draftFg = if (isDark) StatusDraftDark else StatusDraft
+    val draftBg = if (isDark) StatusDraftDark.copy(alpha = 0.18f) else StatusDraftBg
+
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -469,7 +555,7 @@ fun ClientInvoiceStatusBadges(
     ) {
         // Paid Badge (Green)
         Surface(
-            color = if (paidCount > 0) StatusPaidBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            color = if (paidCount > 0) paidBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             shape = RoundedCornerShape(6.dp)
         ) {
             Row(
@@ -479,7 +565,7 @@ fun ClientInvoiceStatusBadges(
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = "Paid",
-                    tint = if (paidCount > 0) StatusPaid else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    tint = if (paidCount > 0) paidFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
@@ -487,14 +573,14 @@ fun ClientInvoiceStatusBadges(
                     text = if (compact) "$paidCount" else "$paidCount Paid",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (paidCount > 0) StatusPaid else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    color = if (paidCount > 0) paidFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
         }
 
         // Pending Badge (Amber)
         Surface(
-            color = if (pendingCount > 0) StatusPendingBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            color = if (pendingCount > 0) pendingBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             shape = RoundedCornerShape(6.dp)
         ) {
             Row(
@@ -504,7 +590,7 @@ fun ClientInvoiceStatusBadges(
                 Icon(
                     imageVector = Icons.Default.HourglassEmpty,
                     contentDescription = "Pending",
-                    tint = if (pendingCount > 0) StatusPending else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    tint = if (pendingCount > 0) pendingFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
@@ -512,14 +598,14 @@ fun ClientInvoiceStatusBadges(
                     text = if (compact) "$pendingCount" else "$pendingCount Pending",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (pendingCount > 0) StatusPending else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    color = if (pendingCount > 0) pendingFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
         }
 
         // Overdue Badge (Crimson Red)
         Surface(
-            color = if (overdueCount > 0) StatusOverdueBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            color = if (overdueCount > 0) overdueBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             shape = RoundedCornerShape(6.dp)
         ) {
             Row(
@@ -529,7 +615,7 @@ fun ClientInvoiceStatusBadges(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = "Overdue",
-                    tint = if (overdueCount > 0) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    tint = if (overdueCount > 0) overdueFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
@@ -537,7 +623,7 @@ fun ClientInvoiceStatusBadges(
                     text = if (compact) "$overdueCount" else "$overdueCount Overdue",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (overdueCount > 0) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    color = if (overdueCount > 0) overdueFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             }
         }
@@ -554,11 +640,28 @@ fun ClientHealthPill(
     paidCount: Int,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (label, bgColor, textColor) = when {
-        overdueCount > 0 -> Triple("OVERDUE ($overdueCount)", StatusOverdueBg, StatusOverdue)
-        pendingCount > 0 -> Triple("PENDING ($pendingCount)", StatusPendingBg, StatusPending)
-        paidCount > 0 -> Triple("ALL SETTLED", StatusPaidBg, StatusPaid)
-        else -> Triple("NEW STORE", StatusDraftBg, StatusDraft)
+        overdueCount > 0 -> Triple(
+            "OVERDUE ($overdueCount)",
+            if (isDark) StatusOverdueDark.copy(alpha = 0.20f) else StatusOverdueBg,
+            if (isDark) StatusOverdueDark else StatusOverdue
+        )
+        pendingCount > 0 -> Triple(
+            "PENDING ($pendingCount)",
+            if (isDark) StatusPendingDark.copy(alpha = 0.20f) else StatusPendingBg,
+            if (isDark) StatusPendingDark else StatusPending
+        )
+        paidCount > 0 -> Triple(
+            "ALL SETTLED",
+            if (isDark) StatusPaidDark.copy(alpha = 0.20f) else StatusPaidBg,
+            if (isDark) StatusPaidDark else StatusPaid
+        )
+        else -> Triple(
+            "NEW STORE",
+            if (isDark) StatusDraftDark.copy(alpha = 0.18f) else StatusDraftBg,
+            if (isDark) StatusDraftDark else StatusDraft
+        )
     }
 
     Surface(
