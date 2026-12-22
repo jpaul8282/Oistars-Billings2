@@ -98,6 +98,7 @@ import com.example.data.firebase.FirebaseAuthManager
 import com.example.data.firebase.FirestoreSyncManager
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
+import com.example.data.security.AegisIdentityManager
 import com.example.ui.screens.AccountSettingsScreen
 import com.example.ui.screens.ClientDetailModal
 import com.example.ui.screens.ClientsScreen
@@ -256,12 +257,18 @@ fun MainBillingApp(
     var isClientCloudSyncing by remember { mutableStateOf(false) }
 
     val businessProfile by viewModel.businessProfile.collectAsStateWithLifecycle()
+    val aegisManager = remember(context) { AegisIdentityManager(context) }
+    val aegisState by aegisManager.state.collectAsStateWithLifecycle()
 
     var userEmail by remember(currentUserId, businessProfile.billingOwnerEmail) {
         mutableStateOf(businessProfile.billingOwnerEmail.ifBlank { initialUserEmail })
     }
     var userName by remember(currentUserId, businessProfile.billingOwnerName) {
         mutableStateOf(businessProfile.billingOwnerName.ifBlank { initialUserName })
+    }
+
+    LaunchedEffect(currentUserId) {
+        aegisManager.ensureIdentityProvisioned(currentUserId, userName)
     }
 
     var isAppLocked by remember(currentUserId) { mutableStateOf(businessProfile.biometricLock) }
@@ -308,6 +315,7 @@ fun MainBillingApp(
             onSuccess = {
                 isAppLocked = false
                 lockErrorMessage = null
+                aegisManager.verifySessionChallenge(currentUserId, "Biometric App Unlock")
             },
             onError = { msg -> lockErrorMessage = msg }
         )
@@ -406,10 +414,51 @@ fun MainBillingApp(
             onRunPerimeterScan = { viewModel.runSecurityPerimeterScan() },
             onAssessThreatWithAi = { viewModel.assessThreatWithAi(it) },
             onTriggerBreachProbe = { viewModel.triggerFirewallBreachProbe(it) },
-            onApproveContainment = { viewModel.approveThreatContainment(it, operatorName = userName) },
-            onDismissThreat = { viewModel.dismissSecurityThreat(it, operatorName = userName) },
-            onUpdatePolicy = { viewModel.updateContainmentPolicy(it, operatorName = userName) },
+            onApproveContainment = { threat ->
+                val challengeOk = !aegisState.requireChallengeForSensitiveActions ||
+                    aegisManager.verifySessionChallenge(currentUserId, "Approve Containment ${threat.id}").verified
+                if (challengeOk) {
+                    viewModel.approveThreatContainment(threat, operatorName = userName)
+                    aegisManager.appendAuditBlock(currentUserId, "CONTAINMENT_APPROVED", "Approved containment for ${threat.id}")
+                } else {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Aegis device key challenge failed; approval blocked.")
+                    }
+                }
+            },
+            onDismissThreat = { threat ->
+                viewModel.dismissSecurityThreat(threat, operatorName = userName)
+                aegisManager.appendAuditBlock(currentUserId, "THREAT_DISMISSED", "Dismissed threat ${threat.id}")
+            },
+            onUpdatePolicy = { policy ->
+                val challengeOk = !aegisState.requireChallengeForSensitiveActions ||
+                    aegisManager.verifySessionChallenge(currentUserId, "Update Containment Policy").verified
+                if (challengeOk) {
+                    viewModel.updateContainmentPolicy(policy, operatorName = userName)
+                    aegisManager.appendAuditBlock(currentUserId, "CONTAINMENT_POLICY_UPDATED", "Updated SOC threshold to ${policy.autoContainRiskThreshold}")
+                } else {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Aegis device key challenge failed; policy unchanged.")
+                    }
+                }
+            },
             onBack = { showSecurityCenter = false },
+            aegisState = aegisState,
+            onAegisVerifyChallenge = {
+                aegisManager.verifySessionChallenge(currentUserId, "Manual Device Verification")
+            },
+            onAegisRotateIdentity = {
+                aegisManager.rotateDeviceIdentity(currentUserId, userName)
+            },
+            onAegisToggleStepUp = { enabled ->
+                aegisManager.setRequireChallengeForSensitiveActions(currentUserId, enabled)
+            },
+            onAegisGenerateProof = { statement, claim ->
+                aegisManager.generateZeroDisclosureProof(currentUserId, statement, claim)
+            },
+            onAegisVerifyMerkle = {
+                aegisManager.verifyAuditChain()
+            },
             modifier = Modifier.fillMaxSize()
         )
         return
@@ -418,6 +467,7 @@ fun MainBillingApp(
     if (isAppLocked && businessProfile.biometricLock) {
         BiometricLockOverlay(
             ownerName = businessProfile.billingOwnerName,
+            aegisDid = aegisState.profile?.did,
             errorMessage = lockErrorMessage,
             onUnlock = { requestBiometricUnlock() },
             onSignOut = {
@@ -776,7 +826,10 @@ fun MainBillingApp(
                                     activity = host,
                                     title = "Confirm Delete Client",
                                     subtitle = "Authenticate to delete ${client.name}",
-                                    onSuccess = { viewModel.deleteClient(client) },
+                                    onSuccess = {
+                                        viewModel.deleteClient(client)
+                                        aegisManager.appendAuditBlock(currentUserId, "CLIENT_DELETED", "Deleted client ${client.id}")
+                                    },
                                     onError = { msg ->
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Deletion cancelled: $msg")
@@ -785,6 +838,7 @@ fun MainBillingApp(
                                 )
                             } else {
                                 viewModel.deleteClient(client)
+                                aegisManager.appendAuditBlock(currentUserId, "CLIENT_DELETED", "Deleted client ${client.id}")
                             }
                         },
                         onCreateInvoiceForClient = { client ->
@@ -904,6 +958,7 @@ fun MainBillingApp(
                                     onSuccess = {
                                         viewModel.setBiometricLockPreference(false)
                                         isAppLocked = false
+                                        aegisManager.appendAuditBlock(currentUserId, "BIOMETRIC_LOCK_CHANGED", "Biometric lock disabled")
                                     },
                                     onError = { msg ->
                                         coroutineScope.launch {
@@ -914,6 +969,7 @@ fun MainBillingApp(
                             } else {
                                 viewModel.setBiometricLockPreference(enabled)
                                 if (!enabled) isAppLocked = false
+                                aegisManager.appendAuditBlock(currentUserId, "BIOMETRIC_LOCK_CHANGED", "Biometric lock ${if (enabled) "enabled" else "disabled"}")
                             }
                         },
                         isDarkTheme = isDarkTheme,
@@ -1002,6 +1058,7 @@ fun MainBillingApp(
 @Composable
 fun BiometricLockOverlay(
     ownerName: String,
+    aegisDid: String? = null,
     errorMessage: String?,
     onUnlock: () -> Unit,
     onSignOut: () -> Unit
@@ -1057,6 +1114,20 @@ fun BiometricLockOverlay(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (!aegisDid.isNullOrBlank()) {
+                        Surface(
+                            color = OceanBlue.copy(alpha = 0.10f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Aegis DID Guard: ${aegisDid.take(24)}…",
+                                color = OceanBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                     if (!errorMessage.isNullOrBlank()) {
                         Surface(
                             color = StatusOverdue.copy(alpha = 0.14f),

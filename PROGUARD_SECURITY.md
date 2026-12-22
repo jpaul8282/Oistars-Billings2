@@ -7,7 +7,7 @@
 
 ## 1. Security Architecture Overview
 
-The release pipeline of **Oistars Billings** (`com.oistars.billings`) leverages **Android R8 Full-Mode compiler optimization** to harden the Android App Bundle against reverse engineering, bytecode modification, and sensitive data leakage.
+The release pipeline of **Oistars Billings** (`com.oistars.oistarsbillings2`) leverages **Android R8 Full-Mode compiler optimization** to harden the Android App Bundle against reverse engineering, bytecode modification, and sensitive data leakage.
 
 ```
 Source Code (.kt) + Resources
@@ -58,7 +58,7 @@ Signed Android App Bundle (AAB / APK) + mapping.txt
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
 ```
-- **Security Impact**: Prevents runtime reflection crashes during SQLite ORM hydration while maintaining encrypted device-sandbox storage (`/data/data/com.oistars.billings/databases/`).
+- **Security Impact**: Prevents runtime reflection crashes during SQLite ORM hydration while maintaining encrypted device-sandbox storage (`/data/data/com.oistars.oistarsbillings2/databases/`).
 
 ### C. Moshi & Serialization Protection
 ```pro

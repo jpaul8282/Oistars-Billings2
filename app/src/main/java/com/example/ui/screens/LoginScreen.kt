@@ -188,7 +188,7 @@ fun LoginScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Isolated per-user cloud workspace via Firebase Auth",
+                                text = "Firebase Auth + Aegis EC-P256 device DID & Merkle audit",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )

@@ -19,7 +19,7 @@ We provide security updates and patches for the current release versions:
 ## Security Architecture & Core Safeguards
 
 ### 1. Application Sandbox Confinement
-- **Internal Storage Isolation**: All merchant records, client tax identifiers, invoices, and payments reside strictly inside Android's private internal application sandbox (`/data/data/com.aistudio.oistars.billing`).
+- **Internal Storage Isolation**: All merchant records, client tax identifiers, invoices, and payments reside strictly inside Android's private internal application sandbox (`/data/data/com.oistars.oistarsbillings2`).
 - **No Shared External Storage**: The app does not request `READ_EXTERNAL_STORAGE` or `WRITE_EXTERNAL_STORAGE`. Media handling strictly utilizes the Android 13+ zero-permission Photo Picker (`PickVisualMedia`).
 - **Scoped Cache Lifecycle**: Generated PDF invoices are produced in isolated cache storage (`context.cacheDir/exported_invoices`) and shared via Android `FileProvider` with temporary read grants (`FLAG_GRANT_READ_URI_PERMISSION`).
 

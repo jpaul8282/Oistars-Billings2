@@ -79,6 +79,8 @@ import com.example.data.model.SecurityAuditLogEntry
 import com.example.data.model.SecurityPostureMetrics
 import com.example.data.model.SecurityThreatEvent
 import com.example.data.model.ThreatSeverity
+import com.example.data.security.AegisIdentityState
+import com.example.ui.components.AegisIdentityPanel
 import com.example.ui.components.Formatters
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
@@ -105,7 +107,13 @@ fun SecurityOperationsScreen(
     onDismissThreat: (SecurityThreatEvent) -> Unit,
     onUpdatePolicy: (ContainmentPolicy) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aegisState: AegisIdentityState? = null,
+    onAegisVerifyChallenge: () -> Unit = {},
+    onAegisRotateIdentity: () -> Unit = {},
+    onAegisToggleStepUp: (Boolean) -> Unit = {},
+    onAegisGenerateProof: (String, String) -> Unit = { _, _ -> },
+    onAegisVerifyMerkle: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -169,12 +177,13 @@ fun SecurityOperationsScreen(
 
             // Tab Switcher
             item {
-                val tabs = listOf(
-                    "Threats (${threats.size})",
-                    "Firewall & Auto-Contain",
-                    "Approvals (${pendingApprovals.size})",
-                    "Audit Logs (${auditLogs.size})"
-                )
+                val tabs = buildList {
+                    add("Threats (${threats.size})")
+                    add("Firewall & Auto-Contain")
+                    add("Approvals (${pendingApprovals.size})")
+                    add("Audit Logs (${auditLogs.size})")
+                    if (aegisState != null) add("Aegis Identity")
+                }
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab,
                     edgePadding = 0.dp,
@@ -252,9 +261,24 @@ fun SecurityOperationsScreen(
                     }
                 }
 
-                else -> {
+                3 -> {
                     items(auditLogs, key = { it.id }) { entry ->
                         SecurityAuditLogCard(entry = entry)
+                    }
+                }
+
+                else -> {
+                    if (aegisState != null) {
+                        item {
+                            AegisIdentityPanel(
+                                state = aegisState,
+                                onVerifyChallenge = onAegisVerifyChallenge,
+                                onRotateIdentity = onAegisRotateIdentity,
+                                onToggleChallengeStepUp = onAegisToggleStepUp,
+                                onGenerateProof = onAegisGenerateProof,
+                                onVerifyMerkleChain = onAegisVerifyMerkle
+                            )
+                        }
                     }
                 }
             }
