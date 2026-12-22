@@ -68,12 +68,18 @@ object InvoicePdfExporter {
             appendLine("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj")
             appendLine("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj")
             appendLine("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj")
+            val sepaPayload = SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
             val streamContent = buildString {
                 append("BT /F1 16 Tf 50 780 Td (INVOICE #${invoice.id} - ${invoice.clientName}) Tj ")
                 append("0 -25 Td (Issuer: ${businessProfile.legalName} | VAT: ${businessProfile.vatNumber} | KvK: ${businessProfile.kvkNumber}) Tj ")
                 append("0 -20 Td (Beneficiary: ${businessProfile.billingOwnerName} | Bank: ${businessProfile.bankName}) Tj ")
                 append("0 -20 Td (IBAN: ${businessProfile.normalizedIban} | BIC: ${businessProfile.normalizedBic}) Tj ")
-                append("0 -20 Td (Total: ${invoice.totalAmount} ${invoice.currency}) Tj ET")
+                append("0 -20 Td (Total: ${invoice.totalAmount} ${invoice.currency}) Tj ")
+                if (sepaPayload != null) {
+                    val flatPayload = sepaPayload.replace("\n", "|")
+                    append("0 -20 Td (SEPA_EPC_QR: $flatPayload) Tj ")
+                }
+                append("ET")
             }
             appendLine("4 0 obj << /Length ${streamContent.length} >> stream")
             appendLine(streamContent)
@@ -347,26 +353,43 @@ object InvoicePdfExporter {
         paint.textSize = 11f
         canvas.drawText(Formatters.formatCurrency(invoice.balanceDue, invoice.currency), rightMargin - 8f, currentY, paint)
 
-        // 8. Payment Instructions & Bank Details (Left aligned card)
+        // 8. Payment Instructions & Bank Details (Left aligned card with optional SEPA EPC QR)
         val paymentCardTop = currentY - 80f
-        val paymentCardRect = RectF(leftMargin, paymentCardTop, totalsX - 20f, currentY + 20f)
+        val paymentCardBottom = currentY + 22f
+        val paymentCardRect = RectF(leftMargin, paymentCardTop, totalsX - 20f, paymentCardBottom)
         paint.color = Color.parseColor("#F4F6F9")
         canvas.drawRoundRect(paymentCardRect, 6f, 6f, paint)
 
+        val sepaPayload = SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
+        val sepaMatrix = sepaPayload?.let { runCatching { SepaQrCodeGenerator.encodeQrMatrix(it, marginModules = 1) }.getOrNull() }
+
         paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 9f
+        paint.textSize = 8.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.color = Color.parseColor("#005AC1")
-        canvas.drawText("PAYMENT INSTRUCTIONS:", leftMargin + 10f, paymentCardTop + 16f, paint)
+        canvas.drawText("PAYMENT INSTRUCTIONS:", leftMargin + 10f, paymentCardTop + 15f, paint)
 
-        paint.textSize = 8.5f
+        paint.textSize = 8f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         paint.color = Color.parseColor("#49454F")
-        canvas.drawText("Beneficiary: ${businessProfile.billingOwnerName}", leftMargin + 10f, paymentCardTop + 28f, paint)
-        canvas.drawText("Bank: ${businessProfile.bankName}", leftMargin + 10f, paymentCardTop + 41f, paint)
+        canvas.drawText("Beneficiary: ${businessProfile.billingOwnerName.take(30)}", leftMargin + 10f, paymentCardTop + 28f, paint)
+        canvas.drawText("Bank: ${businessProfile.bankName.take(30)}", leftMargin + 10f, paymentCardTop + 41f, paint)
         canvas.drawText("IBAN: ${businessProfile.normalizedIban}", leftMargin + 10f, paymentCardTop + 54f, paint)
         canvas.drawText("BIC / SWIFT: ${businessProfile.normalizedBic}", leftMargin + 10f, paymentCardTop + 67f, paint)
         canvas.drawText("Ref: Invoice #${invoice.id}", leftMargin + 10f, paymentCardTop + 80f, paint)
+
+        if (sepaMatrix != null) {
+            val qrSize = 72f
+            val qrLeft = (totalsX - 20f) - qrSize - 10f
+            val qrTop = paymentCardTop + 10f
+            SepaQrCodeGenerator.drawQrOnPdfCanvas(canvas, sepaMatrix, qrLeft, qrTop, qrSize)
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = 6.5f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.color = Color.parseColor("#005AC1")
+            canvas.drawText("SCAN SEPA QR", qrLeft + qrSize / 2f, qrTop + qrSize + 9f, paint)
+            paint.textAlign = Paint.Align.LEFT
+        }
 
         // 9. Notes Section (if any)
         currentY += 34f

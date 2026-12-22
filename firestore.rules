@@ -214,6 +214,18 @@ service cloud.firestore {
              (!('timestamp' in data) || data.timestamp is int);
     }
 
+    function isValidAegisMerkleBlock(data) {
+      return data.blockHeight is int && data.blockHeight >= 1 &&
+             data.hash is string && data.hash.size() == 64 &&
+             data.previousHash is string && data.previousHash.size() == 64 &&
+             data.merkleRoot is string && data.merkleRoot.size() == 64 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.subjectDid is string && data.subjectDid.size() >= 1 && data.subjectDid.size() <= 128 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+             isValidOptionalString(data, 'signatureHex', 512) &&
+             data.timestamp is int;
+    }
+
     function isValidProduct(data) {
       return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
@@ -327,6 +339,14 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(logId) && isValidSecurityAuditLog(incoming());
         allow update: if isOwner(userId) && isValidId(logId) && isValidSecurityAuditLog(incoming());
         allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Immutable append-only Aegis Merkle audit blocks
+      match /aegis_merkle_audit/{blockId} {
+        allow get: if isOwner(userId) && isValidId(blockId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(blockId) && isValidAegisMerkleBlock(incoming());
+        allow update, delete: if false;
       }
     }
 

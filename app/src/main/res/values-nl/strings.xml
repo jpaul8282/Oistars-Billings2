@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Oistars Billings</string>
+    <string name="contact_service_title">Contact Service</string>
+    <string name="contact_service_email">info@oistarswebshopbrands.com</string>
+
+    <!-- Navigatie -->
+    <string name="nav_dashboard">Overzicht</string>
+    <string name="nav_invoices">Facturen</string>
+    <string name="nav_store">Winkel</string>
+    <string name="nav_clients">Klanten</string>
+    <string name="nav_payouts">Uitbetalingen</string>
+    <string name="nav_subscriptions">Abonnementen</string>
+    <string name="nav_settings">Instellingen</string>
+
+    <!-- Algemene acties -->
+    <string name="action_close">Sluiten</string>
+    <string name="action_vat_short">BTW</string>
+
+    <!-- SEPA EPC QR-code -->
+    <string name="sepa_qr_title">Scan om te betalen (SEPA QR)</string>
+    <string name="sepa_qr_subtitle">EPC069-12 QR geschikt voor ING, Rabobank, ABN AMRO, bunq en Europese bankapps.</string>
+
+    <!-- Kwartaal BTW-overzicht -->
+    <string name="vat_summary_title">BTW-overzicht per kwartaal</string>
+    <string name="vat_net_taxable">Netto belastbaar</string>
+    <string name="vat_total_label">Totaal BTW</string>
+    <string name="vat_gross_total">Bruto totaal</string>
+    <string name="vat_rate_breakdown">Uitsplitsing per BTW-tarief</string>
+    <string name="vat_no_records">Geen definitieve facturen gevonden voor dit kwartaal.</string>
+    <string name="vat_export_csv">Exporteer BTW CSV</string>
+
+    <!-- Herinneringen achterstallige facturen -->
+    <string name="overdue_reminder_action">Stuur melding voor achterstallige facturen</string>
+    <string name="overdue_reminder_sent">Herinneringsmelding voor achterstallige facturen verzonden.</string>
+    <string name="overdue_reminder_none">Geen achterstallige onbetaalde facturen gevonden.</string>
+    <string name="overdue_reminder_permission_denied">Meldingsmachtiging geweigerd. Schakel meldingen in via Android-instellingen.</string>
+</resources>

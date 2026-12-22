@@ -140,6 +140,7 @@ dependencies {
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.androidx.biometric)
+  implementation(libs.zxing.core)
   implementation(libs.stripe.android)
   // implementation(libs.retrofit)
 

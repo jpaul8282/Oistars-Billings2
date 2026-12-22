@@ -4,9 +4,17 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.FirebaseFirestore
+import com.oistars.billings.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyPair
@@ -71,6 +79,7 @@ data class AegisIdentityState(
     val lastProof: AegisProofResult? = null,
     val auditChain: List<AegisMerkleBlock> = emptyList(),
     val verificationReport: AegisVerificationReport? = null,
+    val syncedRemoteBlocksCount: Int = 0,
     val statusMessage: String? = null
 )
 
@@ -237,17 +246,27 @@ object AegisCryptoEngine {
  * fused with Firebase Auth. Keeps private keys exclusively inside the device Keystore
  * and records security events inside a tamper-evident SHA-256 Merkle audit chain.
  */
-class AegisIdentityManager(context: Context) {
+class AegisIdentityManager(
+    context: Context,
+    private val firestoreOverride: FirebaseFirestore? = null
+) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val _state = MutableStateFlow(AegisIdentityState())
     val state: StateFlow<AegisIdentityState> = _state.asStateFlow()
 
     // In-memory fallback keypair cache exclusively for JVM/Robolectric tests without AndroidKeyStore
     private val jvmFallbackKeys = mutableMapOf<String, KeyPair>()
+
+    private fun resolveFirestore(): FirebaseFirestore? = firestoreOverride ?: runCatching {
+        val dbId = appContext.getString(R.string.firestore_database_id)
+        FirebaseFirestore.getInstance(FirebaseApp.getInstance(), dbId)
+    }.getOrNull()
 
     fun ensureIdentityProvisioned(userId: String, alias: String): AegisDidProfile = synchronized(lock) {
         val existingProfile = loadProfile(userId)
@@ -426,6 +445,97 @@ class AegisIdentityManager(context: Context) {
         report
     }
 
+    /**
+     * Syncs the tamper-evident Merkle audit trail with append-only Cloud Firestore storage
+     * (`users/{userId}/aegis_merkle_audit/{blockId}`), falling back safely to local-only
+     * storage whenever offline or uninitialized (e.g., unit tests).
+     */
+    suspend fun syncChainWithFirestore(userId: String): Result<Int> {
+        val db = resolveFirestore()
+            ?: return Result.success(synchronized(lock) { _state.value.auditChain.size })
+
+        return runCatching {
+            val collection = db.collection("users")
+                .document(userId)
+                .collection(FIRESTORE_COLLECTION)
+
+            val snapshot = collection.get().await()
+            val remoteBlocks = snapshot.documents.mapNotNull { doc ->
+                val data = doc.data ?: return@mapNotNull null
+                runCatching {
+                    AegisMerkleBlock(
+                        blockHeight = (data["blockHeight"] as? Number)?.toInt() ?: return@runCatching null,
+                        hash = data["hash"] as? String ?: return@runCatching null,
+                        previousHash = data["previousHash"] as? String ?: return@runCatching null,
+                        merkleRoot = data["merkleRoot"] as? String ?: return@runCatching null,
+                        action = data["action"] as? String ?: return@runCatching null,
+                        subjectDid = data["subjectDid"] as? String ?: return@runCatching null,
+                        summary = data["summary"] as? String ?: return@runCatching null,
+                        signatureHex = (data["signatureHex"] as? String).orEmpty(),
+                        timestamp = (data["timestamp"] as? Number)?.toLong() ?: return@runCatching null
+                    )
+                }.getOrNull()
+            }.sortedBy { it.blockHeight }
+
+            val localBlocks = synchronized(lock) { loadChain(userId) }.sortedBy { it.blockHeight }
+            val mergedBlocks = if (remoteBlocks.size > localBlocks.size &&
+                AegisCryptoEngine.verifyMerkleChain(remoteBlocks).isValid
+            ) {
+                synchronized(lock) { saveChain(userId, remoteBlocks) }
+                remoteBlocks
+            } else {
+                localBlocks
+            }
+
+            val remoteHeights = remoteBlocks.map { it.blockHeight }.toSet()
+            var pushedCount = remoteBlocks.size
+            for (block in mergedBlocks) {
+                if (block.blockHeight !in remoteHeights) {
+                    if (pushBlockToFirestore(userId, block)) {
+                        pushedCount++
+                    }
+                }
+            }
+
+            synchronized(lock) {
+                val report = AegisCryptoEngine.verifyMerkleChain(mergedBlocks)
+                _state.value = _state.value.copy(
+                    auditChain = mergedBlocks,
+                    verificationReport = report,
+                    syncedRemoteBlocksCount = pushedCount
+                )
+            }
+            pushedCount
+        }
+    }
+
+    suspend fun pushBlockToFirestore(userId: String, block: AegisMerkleBlock): Boolean {
+        val db = resolveFirestore() ?: return false
+        return runCatching {
+            val docId = blockDocId(block.blockHeight)
+            val payload = hashMapOf<String, Any>(
+                "blockHeight" to block.blockHeight,
+                "hash" to block.hash.take(64),
+                "previousHash" to block.previousHash.take(64),
+                "merkleRoot" to block.merkleRoot.take(64),
+                "action" to block.action.take(80),
+                "subjectDid" to block.subjectDid.take(128),
+                "summary" to block.summary.take(500),
+                "signatureHex" to block.signatureHex.take(512),
+                "timestamp" to block.timestamp
+            )
+            db.collection("users")
+                .document(userId)
+                .collection(FIRESTORE_COLLECTION)
+                .document(docId)
+                .set(payload)
+                .await()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun blockDocId(height: Int): String = "block_${height.toString().padStart(6, '0')}"
+
     private fun appendAuditBlockInternal(userId: String, action: String, summary: String): AegisMerkleBlock {
         val profile = _state.value.profile ?: ensureIdentityProvisioned(userId, "Oistars Operator")
         val chain = loadChain(userId)
@@ -437,6 +547,15 @@ class AegisIdentityManager(context: Context) {
             auditChain = updatedChain,
             verificationReport = report
         )
+        syncScope.launch {
+            if (pushBlockToFirestore(userId, block)) {
+                synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        syncedRemoteBlocksCount = (_state.value.syncedRemoteBlocksCount + 1).coerceAtMost(updatedChain.size)
+                    )
+                }
+            }
+        }
         return block
     }
 
@@ -596,6 +715,7 @@ class AegisIdentityManager(context: Context) {
 
     companion object {
         const val PREFS_NAME = "oistars_aegis_identity_prefs"
+        const val FIRESTORE_COLLECTION = "aegis_merkle_audit"
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
         private const val KEY_PROFILE_PREFIX = "aegis_profile_"

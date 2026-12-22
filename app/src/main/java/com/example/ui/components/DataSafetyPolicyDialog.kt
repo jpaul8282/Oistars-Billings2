@@ -112,19 +112,19 @@ fun DataSafetyPolicyDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SafetyPill(
-                        label = "0% Shared",
+                        label = "No Ads / Trackers",
                         icon = Icons.Default.NoAccounts,
                         color = StatusPaid,
                         modifier = Modifier.weight(1f)
                     )
                     SafetyPill(
-                        label = "Local Sandbox",
+                        label = "Encrypted Sync",
                         icon = Icons.Default.Lock,
                         color = OceanBlue,
                         modifier = Modifier.weight(1f)
                     )
                     SafetyPill(
-                        label = "No Ads / Trackers",
+                        label = "Owner-Scoped",
                         icon = Icons.Default.CheckCircle,
                         color = AccentGold,
                         modifier = Modifier.weight(1f)
@@ -132,7 +132,7 @@ fun DataSafetyPolicyDialog(
                 }
 
                 Text(
-                    text = "Oistars Billings is committed to absolute data privacy. All merchant records, client details, and financial transactions are kept entirely on your device with zero cloud synchronization or third-party sharing.",
+                    text = "Oistars Billings protects merchant and client data with strict owner-scoped access controls, encrypted device storage, and zero advertising or third-party tracking. Cloud sync and payment processing occur exclusively over TLS using your authenticated account.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -146,32 +146,32 @@ fun DataSafetyPolicyDialog(
                     icon = Icons.Default.Policy,
                     items = listOf(
                         PolicyItem(
-                            category = "Personal Info (Name, Email, Phone, Address)",
-                            detail = "Collected only when entered by the user for client store profiles. Used strictly for generating invoices and delivery headers. Never transmitted off the device."
+                            category = "Account Identity (Firebase Authentication)",
+                            detail = "Your verified sign-in email, display name, and user ID isolate your billing workspace so only you can read or modify your records."
                         ),
                         PolicyItem(
-                            category = "Financial Info (Invoices, Amounts, Bank IBAN/BIC)",
-                            detail = "Used solely to compute ledger totals, outstanding balances, and VAT calculations. Kept exclusively in your local database."
+                            category = "Financial & Business Records (Clients, Invoices, Payouts, VAT)",
+                            detail = "Used solely to calculate invoice totals, quarterly VAT reports, SEPA EPC QR codes, and owner payouts. Bank IBAN/BIC fields are encrypted at rest with Android Keystore."
                         ),
                         PolicyItem(
-                            category = "Identifiers & Telemetry (None)",
-                            detail = "No device identifiers, advertising IDs, IP tracking, or analytics beacons are collected or transmitted."
+                            category = "Device Security Keys & Masked Audit Trail (Aegis)",
+                            detail = "An EC P-256 device key remains inside Android Keystore. Tamper-evident SHA-256 Merkle audit entries record security actions with masked IBANs only—never raw secrets or full bank numbers."
                         )
                     )
                 )
 
-                // Section 2: Data Sharing Disclosure
+                // Section 2: Cloud Services & Third-Party Processing
                 PolicySectionCard(
-                    title = "2. Third-Party Data Sharing",
+                    title = "2. Cloud Services & Data Sharing",
                     icon = Icons.Default.Security,
                     items = listOf(
                         PolicyItem(
-                            category = "Zero Third-Party Sharing",
-                            detail = "We do not sell, license, lease, or share your data with ad networks, data brokers, credit bureaus, or marketing partners."
+                            category = "Isolated Cloud Firestore Sync",
+                            detail = "When you sync records, data is stored strictly under your private user path (users/{uid}/...) enforced by server-side security rules. We never sell or share data with advertisers or data brokers."
                         ),
                         PolicyItem(
-                            category = "No Remote Servers",
-                            detail = "The app operates completely offline-first. Your accounting records are not stored on remote servers."
+                            category = "Stripe Payment & Payout Backend",
+                            detail = "Card checkouts, balance queries, and payouts pass through authenticated Firebase Cloud Functions. Full card numbers (PAN/CVC) and Stripe secret keys are never stored on your device."
                         )
                     )
                 )
@@ -182,12 +182,12 @@ fun DataSafetyPolicyDialog(
                     icon = Icons.Default.Lock,
                     items = listOf(
                         PolicyItem(
-                            category = "Application Sandbox Isolation",
-                            detail = "Data is saved in Android's isolated SQLite Room storage (MODE_PRIVATE), strictly inaccessible to other apps installed on your device."
+                            category = "Keystore Encryption & Backup Disabled",
+                            detail = "Local SQLite Room storage runs in private app storage with allowBackup disabled. Sensitive payout profile details are encrypted using hardware-backed AES/GCM keys."
                         ),
                         PolicyItem(
-                            category = "Biometric & Passkey Protection",
-                            detail = "You can enable biometric or passkey authentication in Account Settings to safeguard deletion actions and sensitive client records."
+                            category = "Biometric & ECDSA Step-Up Protection",
+                            detail = "Optional BiometricPrompt app lock and Aegis ECDSA challenge-response protect payouts, IBAN/BIC updates, client deletions, and security policy changes."
                         )
                     )
                 )
@@ -198,12 +198,12 @@ fun DataSafetyPolicyDialog(
                     icon = Icons.Default.Delete,
                     items = listOf(
                         PolicyItem(
-                            category = "Immediate Deletion",
-                            detail = "Deleting a client, invoice, subscription, or payment permanently purges the record from device storage with zero backup remnants."
+                            category = "Record Deletion & Local Reset",
+                            detail = "Deleting a client, invoice, subscription, or payment removes the operational record from device storage. Append-only Aegis Merkle audit blocks preserve integrity history without disclosing raw personal or bank data."
                         ),
                         PolicyItem(
-                            category = "Complete Uninstall Reset",
-                            detail = "Uninstalling the application immediately deletes the local database and all associated merchant preferences."
+                            category = "Complete Uninstall & Export",
+                            detail = "You may export invoices and quarterly VAT summaries via PDF/CSV at any time. Uninstalling the app wipes the local database, preferences, and temporary export caches."
                         )
                     )
                 )
@@ -214,12 +214,12 @@ fun DataSafetyPolicyDialog(
                     icon = Icons.Default.Info,
                     items = listOf(
                         PolicyItem(
-                            category = "Zero Dangerous Permissions",
-                            detail = "No camera, GPS location, microphone, or address book permissions are requested or required."
+                            category = "Optional Notifications (Android 13+)",
+                            detail = "POST_NOTIFICATIONS is requested only if you enable or trigger daily overdue invoice reminder alerts. No camera, microphone, GPS location, or contacts permissions are requested."
                         ),
                         PolicyItem(
                             category = "Google Play Policy Compliant",
-                            detail = "Complies strictly with Google Play zero-permission photo picker and privacy standards."
+                            detail = "Exports use temporary FileProvider URIs, zero advertising IDs, and no broad media storage permissions."
                         )
                     )
                 )

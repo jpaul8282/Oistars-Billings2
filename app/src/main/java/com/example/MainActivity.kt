@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -98,6 +104,7 @@ import com.example.data.firebase.FirebaseAuthManager
 import com.example.data.firebase.FirestoreSyncManager
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
+import com.example.data.local.SecureFieldCipher
 import com.example.data.security.AegisIdentityManager
 import com.example.ui.screens.AccountSettingsScreen
 import com.example.ui.screens.ClientDetailModal
@@ -117,20 +124,23 @@ import com.example.ui.viewmodel.ActiveStripePaymentSession
 import com.example.ui.viewmodel.BillingViewModel
 import com.example.util.BiometricAuthHelper
 import com.example.util.BiometricAvailability
+import com.example.util.OverdueReminderNotifier
 import com.google.firebase.auth.FirebaseAuth
+import com.oistars.billings.R
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-enum class NavigationDestination(val title: String, val icon: ImageVector, val tag: String) {
-    DASHBOARD("Home", Icons.Default.Dashboard, "nav_dashboard"),
-    INVOICES("Invoices", Icons.Default.Receipt, "nav_invoices"),
-    STORE("Store", Icons.Default.Storefront, "nav_store"),
-    CLIENTS("Clients", Icons.Default.Business, "nav_clients"),
-    PAYOUTS("Payouts", Icons.Default.Payments, "nav_payouts"),
-    SUBSCRIPTIONS("Retainers", Icons.Default.Autorenew, "nav_subscriptions"),
-    SETTINGS("Settings", Icons.Default.Settings, "nav_settings")
+enum class NavigationDestination(val title: String, @param:StringRes val titleRes: Int, val icon: ImageVector, val tag: String) {
+    DASHBOARD("Home", R.string.nav_dashboard, Icons.Default.Dashboard, "nav_dashboard"),
+    INVOICES("Invoices", R.string.nav_invoices, Icons.Default.Receipt, "nav_invoices"),
+    STORE("Store", R.string.nav_store, Icons.Default.Storefront, "nav_store"),
+    CLIENTS("Clients", R.string.nav_clients, Icons.Default.Business, "nav_clients"),
+    PAYOUTS("Payouts", R.string.nav_payouts, Icons.Default.Payments, "nav_payouts"),
+    SUBSCRIPTIONS("Retainers", R.string.nav_subscriptions, Icons.Default.Autorenew, "nav_subscriptions"),
+    SETTINGS("Settings", R.string.nav_settings, Icons.Default.Settings, "nav_settings")
 }
 
 class MainActivity : FragmentActivity() {
@@ -269,6 +279,9 @@ fun MainBillingApp(
 
     LaunchedEffect(currentUserId) {
         aegisManager.ensureIdentityProvisioned(currentUserId, userName)
+        coroutineScope.launch(Dispatchers.IO) {
+            aegisManager.syncChainWithFirestore(currentUserId)
+        }
     }
 
     var isAppLocked by remember(currentUserId) { mutableStateOf(businessProfile.biometricLock) }
@@ -363,6 +376,45 @@ fun MainBillingApp(
     val activeStripePaymentSession by viewModel.activeStripePaymentSession.collectAsStateWithLifecycle()
 
     var showSecurityCenter by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val sent = OverdueReminderNotifier.notifyOverdueIfNeeded(context, invoices, forceNotify = true)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    if (sent) context.getString(R.string.overdue_reminder_sent)
+                    else context.getString(R.string.overdue_reminder_none)
+                )
+            }
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.overdue_reminder_permission_denied))
+            }
+        }
+    }
+
+    LaunchedEffect(invoices) {
+        OverdueReminderNotifier.ensureChannel(context)
+        OverdueReminderNotifier.notifyOverdueIfNeeded(context, invoices, forceNotify = false)
+    }
+
+    val triggerOverdueReminder: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !OverdueReminderNotifier.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val sent = OverdueReminderNotifier.notifyOverdueIfNeeded(context, invoices, forceNotify = true)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    if (sent) context.getString(R.string.overdue_reminder_sent)
+                    else context.getString(R.string.overdue_reminder_none)
+                )
+            }
+        }
+    }
 
     LaunchedEffect(activeStripePaymentSession?.clientSecret) {
         val session = activeStripePaymentSession ?: return@LaunchedEffect
@@ -636,7 +688,7 @@ fun MainBillingApp(
                             },
                             label = {
                                 Text(
-                                    text = destination.title,
+                                    text = stringResource(destination.titleRes),
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                 )
@@ -694,7 +746,7 @@ fun MainBillingApp(
                             },
                             label = {
                                 Text(
-                                    text = destination.title,
+                                    text = stringResource(destination.titleRes),
                                     fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                 )
@@ -787,7 +839,8 @@ fun MainBillingApp(
                         },
                         stripePublishableState = stripePublishableState,
                         onPayWithStripe = { viewModel.startInvoiceStripePayment(it) },
-                        businessProfile = businessProfile
+                        businessProfile = businessProfile,
+                        onSendOverdueReminder = triggerOverdueReminder
                     )
                 }
 
@@ -818,6 +871,18 @@ fun MainBillingApp(
                             viewModel.saveClient(id, name, contact, email, phone, tax, address, country, currency, terms, notes)
                         },
                         onDeleteClient = { client ->
+                            val performDeleteWithAegis: () -> Unit = {
+                                val challengeOk = !aegisState.requireChallengeForSensitiveActions ||
+                                    aegisManager.verifySessionChallenge(currentUserId, "Delete Client ${client.id}").verified
+                                if (challengeOk) {
+                                    viewModel.deleteClient(client)
+                                    aegisManager.appendAuditBlock(currentUserId, "CLIENT_DELETED", "Deleted client ${client.id}")
+                                } else {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("Aegis device key challenge failed; client deletion blocked.")
+                                    }
+                                }
+                            }
                             val host = activity
                             if (businessProfile.biometricLock && host != null &&
                                 BiometricAuthHelper.checkAvailability(host) == BiometricAvailability.AVAILABLE
@@ -826,10 +891,7 @@ fun MainBillingApp(
                                     activity = host,
                                     title = "Confirm Delete Client",
                                     subtitle = "Authenticate to delete ${client.name}",
-                                    onSuccess = {
-                                        viewModel.deleteClient(client)
-                                        aegisManager.appendAuditBlock(currentUserId, "CLIENT_DELETED", "Deleted client ${client.id}")
-                                    },
+                                    onSuccess = performDeleteWithAegis,
                                     onError = { msg ->
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Deletion cancelled: $msg")
@@ -837,8 +899,7 @@ fun MainBillingApp(
                                     }
                                 )
                             } else {
-                                viewModel.deleteClient(client)
-                                aegisManager.appendAuditBlock(currentUserId, "CLIENT_DELETED", "Deleted client ${client.id}")
+                                performDeleteWithAegis()
                             }
                         },
                         onCreateInvoiceForClient = { client ->
@@ -879,17 +940,30 @@ fun MainBillingApp(
                         autoPayoutRules = autoPayoutRules,
                         isPayoutSyncing = isPayoutSyncing,
                         onRequestPayout = { amount, ownerId, ownerName, bank, iban, bic, speed, ref, notes ->
-                            viewModel.requestOwnerPayout(
-                                amount = amount,
-                                ownerId = ownerId,
-                                ownerName = ownerName,
-                                destinationBank = bank,
-                                destinationIban = iban,
-                                destinationBic = bic,
-                                speed = speed,
-                                reference = ref,
-                                notes = notes
-                            )
+                            val challengeOk = !aegisState.requireChallengeForSensitiveActions ||
+                                aegisManager.verifySessionChallenge(currentUserId, "Authorize Payout €${String.format("%.2f", amount)}").verified
+                            if (challengeOk) {
+                                viewModel.requestOwnerPayout(
+                                    amount = amount,
+                                    ownerId = ownerId,
+                                    ownerName = ownerName,
+                                    destinationBank = bank,
+                                    destinationIban = iban,
+                                    destinationBic = bic,
+                                    speed = speed,
+                                    reference = ref,
+                                    notes = notes
+                                )
+                                aegisManager.appendAuditBlock(
+                                    userId = currentUserId,
+                                    action = "PAYOUT_REQUESTED",
+                                    summary = "Requested €${String.format("%.2f", amount)} ($speed) to ${SecureFieldCipher.maskIban(iban)}"
+                                )
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Aegis device key challenge failed; payout blocked.")
+                                }
+                            }
                         },
                         onCancelPayout = { viewModel.cancelPayout(it) },
                         onDeletePayout = { viewModel.deletePayout(it) },
@@ -939,9 +1013,26 @@ fun MainBillingApp(
                         onUpdateUserEmail = { userEmail = it },
                         businessProfile = businessProfile,
                         onSaveBusinessProfile = { updated ->
-                            viewModel.saveBusinessProfile(updated)
-                            userName = updated.billingOwnerName
-                            userEmail = updated.billingOwnerEmail
+                            val bankChanged = updated.normalizedIban != businessProfile.normalizedIban ||
+                                updated.normalizedBic != businessProfile.normalizedBic
+                            val challengeOk = !bankChanged || !aegisState.requireChallengeForSensitiveActions ||
+                                aegisManager.verifySessionChallenge(currentUserId, "Update Payout IBAN/BIC").verified
+                            if (challengeOk) {
+                                viewModel.saveBusinessProfile(updated)
+                                userName = updated.billingOwnerName
+                                userEmail = updated.billingOwnerEmail
+                                if (bankChanged) {
+                                    aegisManager.appendAuditBlock(
+                                        userId = currentUserId,
+                                        action = "PAYOUT_DESTINATION_UPDATED",
+                                        summary = "Updated settlement IBAN to ${SecureFieldCipher.maskIban(updated.normalizedIban)} (${updated.normalizedBic})"
+                                    )
+                                }
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Aegis device key challenge failed; IBAN/BIC unchanged.")
+                                }
+                            }
                         },
                         onToggleAutoEmailReceipts = { enabled ->
                             viewModel.setAutoEmailReceiptsPreference(enabled)

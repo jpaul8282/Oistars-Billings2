@@ -2,5 +2,36 @@
     <string name="app_name">Oistars Billings</string>
     <string name="contact_service_title">Contact Service</string>
     <string name="contact_service_email">info@oistarswebshopbrands.com</string>
-</resources>
 
+    <!-- Navigation -->
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_invoices">Invoices</string>
+    <string name="nav_store">Store</string>
+    <string name="nav_clients">Clients</string>
+    <string name="nav_payouts">Payouts</string>
+    <string name="nav_subscriptions">Retainers</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common Actions -->
+    <string name="action_close">Close</string>
+    <string name="action_vat_short">VAT</string>
+
+    <!-- SEPA EPC QR Code -->
+    <string name="sepa_qr_title">Scan to Pay (SEPA Instant)</string>
+    <string name="sepa_qr_subtitle">EPC069-12 QR compatible with ING, Rabobank, ABN AMRO, bunq and EU banking apps.</string>
+
+    <!-- Quarterly VAT Summary -->
+    <string name="vat_summary_title">Quarterly VAT Summary</string>
+    <string name="vat_net_taxable">Net Taxable</string>
+    <string name="vat_total_label">VAT Total</string>
+    <string name="vat_gross_total">Gross Total</string>
+    <string name="vat_rate_breakdown">Breakdown by VAT Rate</string>
+    <string name="vat_no_records">No finalized invoices found for this quarter.</string>
+    <string name="vat_export_csv">Export VAT CSV</string>
+
+    <!-- Overdue Reminders -->
+    <string name="overdue_reminder_action">Send overdue reminder notification</string>
+    <string name="overdue_reminder_sent">Overdue invoice reminder notification sent.</string>
+    <string name="overdue_reminder_none">No overdue unpaid invoices found.</string>
+    <string name="overdue_reminder_permission_denied">Notification permission denied. Enable notifications in Android Settings for overdue alerts.</string>
+</resources>

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -52,9 +54,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,6 +79,8 @@ import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.util.InvoiceCsvExporter
+import com.example.util.SepaQrCodeGenerator
+import com.oistars.billings.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -382,7 +389,111 @@ fun InvoiceDetailSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val sepaPayload = remember(invoice.id, invoice.balanceDue, invoice.currency, businessProfile.normalizedIban, businessProfile.normalizedBic, businessProfile.billingOwnerName) {
+                SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
+            }
+            val sepaMatrix = remember(sepaPayload) {
+                sepaPayload?.let { runCatching { SepaQrCodeGenerator.encodeQrMatrix(it, marginModules = 1) }.getOrNull() }
+            }
+
+            if (sepaPayload != null && sepaMatrix != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, OceanBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .testTag("invoice_sepa_qr_card"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = OceanBlue.copy(alpha = 0.06f)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.size(124.dp)
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .size(124.dp)
+                                    .padding(6.dp)
+                                    .testTag("invoice_sepa_qr_canvas")
+                            ) {
+                                val modulesW = sepaMatrix.width
+                                val modulesH = sepaMatrix.height
+                                val cellW = size.width / modulesW.toFloat()
+                                val cellH = size.height / modulesH.toFloat()
+                                for (y in 0 until modulesH) {
+                                    for (x in 0 until modulesW) {
+                                        if (sepaMatrix.get(x, y)) {
+                                            drawRect(
+                                                color = Color.Black,
+                                                topLeft = Offset(x * cellW, y * cellH),
+                                                size = Size(cellW + 0.5f, cellH + 0.5f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCode2,
+                                    contentDescription = stringResource(R.string.sepa_qr_title),
+                                    tint = OceanBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.sepa_qr_title),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = OceanBlue
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.sepa_qr_subtitle),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = businessProfile.billingOwnerName,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = businessProfile.normalizedIban,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${Formatters.formatCurrency(invoice.balanceDue, invoice.currency)} • Ref: ${invoice.id}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // Action Buttons
             Column(

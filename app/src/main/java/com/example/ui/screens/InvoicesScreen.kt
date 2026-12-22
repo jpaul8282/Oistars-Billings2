@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,14 +58,17 @@ import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceItem
 import com.example.data.model.InvoiceStatus
 import com.example.data.service.StripePublishableConfigState
+import androidx.compose.ui.res.stringResource
 import com.example.ui.components.ExportPdfDialog
 import com.example.ui.components.Formatters
 import com.example.ui.components.SearchBar
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.VatSummaryDialog
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.util.InvoiceCsvExporter
+import com.oistars.billings.R
 
 @androidx.compose.material3.ExperimentalMaterial3Api
 @Composable
@@ -91,10 +95,12 @@ fun InvoicesScreen(
     modifier: Modifier = Modifier,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
     onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
-    businessProfile: BusinessProfile = BusinessProfile()
+    businessProfile: BusinessProfile = BusinessProfile(),
+    onSendOverdueReminder: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showCreateSheet by remember { mutableStateOf(false) }
+    var showVatDialog by remember { mutableStateOf(false) }
     var selectedInvoiceForDetail by remember { mutableStateOf<InvoiceEntity?>(null) }
 
     val filterOptions = listOf(
@@ -143,6 +149,14 @@ fun InvoicesScreen(
                     )
                 }
                 OutlinedButton(
+                    onClick = { showVatDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("invoices_vat_summary_btn")
+                ) {
+                    Text(stringResource(R.string.action_vat_short), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
                     onClick = {
                         InvoiceCsvExporter.exportAndShareCsv(
                             context = context,
@@ -152,7 +166,7 @@ fun InvoicesScreen(
                         )
                     },
                     enabled = filteredInvoices.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("invoices_export_csv_btn")
                 ) {
@@ -163,6 +177,18 @@ fun InvoicesScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("CSV", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                if (onSendOverdueReminder != null && invoices.any { it.invoiceStatus == InvoiceStatus.OVERDUE && it.balanceDue > 0.0 }) {
+                    IconButton(
+                        onClick = onSendOverdueReminder,
+                        modifier = Modifier.testTag("invoices_notify_overdue_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = stringResource(R.string.overdue_reminder_action),
+                            tint = StatusOverdue
+                        )
+                    }
                 }
             }
 
@@ -292,6 +318,14 @@ fun InvoicesScreen(
                 }
             },
             businessProfile = businessProfile
+        )
+    }
+
+    if (showVatDialog) {
+        VatSummaryDialog(
+            invoices = invoices,
+            businessProfile = businessProfile,
+            onDismissRequest = { showVatDialog = false }
         )
     }
 }

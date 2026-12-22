@@ -131,7 +131,7 @@ fun SecurityPolicyDialog(
                 }
 
                 Text(
-                    text = "Oistars Billings implements high-assurance client-side security architecture. We enforce strict data confinement, zero external telemetry, zero dynamic code loading, and safe memory practices.",
+                    text = "Oistars Billings combines Android Keystore cryptography, owner-scoped Firebase security rules, authenticated backend payment endpoints, and strict release hardening to protect merchant billing and payout workflows.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -139,47 +139,47 @@ fun SecurityPolicyDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
-                // Pillar 1: Storage & Sandbox Isolation
+                // Pillar 1: Storage & Encryption
                 SecurityPillarCard(
-                    title = "1. Internal Sandbox & Data Confinement",
+                    title = "1. Encrypted Local Storage & Backup Controls",
                     icon = Icons.Default.Storage,
                     points = listOf(
-                        "Private App Sandbox: All SQLite Room database files, client records, and invoice caches are restricted to private app-internal directories (/data/data) protected by Linux user ID (UID) isolation.",
-                        "Zero World-Readable Files: No data is ever written to unpartitioned shared storage. Scoped storage boundaries are strictly enforced.",
-                        "Temporary Cache Purging: Exported PDF invoices are generated inside dedicated private cache storage and granted through ephemeral FileProvider URIs with automatic cleanup."
+                        "Private App Sandbox: SQLite Room database files and preferences stay inside private app-internal storage protected by Android UID isolation with allowBackup disabled.",
+                        "Field Encryption: Stored payout IBAN/BIC details are encrypted using Android Keystore AES/GCM keys before persistence.",
+                        "Ephemeral Exports: Exported PDF invoices and VAT CSV reports are written to private cache storage and shared solely via scoped FileProvider URIs."
                     )
                 )
 
-                // Pillar 2: System Integrity & Zero DCL
+                // Pillar 2: System Integrity & Release Hardening
                 SecurityPillarCard(
-                    title = "2. System Integrity & Zero Dynamic Code Loading",
+                    title = "2. System Integrity & Release Hardening",
                     icon = Icons.Default.Code,
                     points = listOf(
-                        "Zero DCL (Dynamic Code Loading): In compliance with Google Play System Integrity rules, this application NEVER loads external, remote, or runtime executable code (.dex, .jar, .so).",
-                        "Immutable Compiled Binary: All execution paths and business logic are statically compiled with ProGuard/R8 code minification and strict symbol verification.",
-                        "Zero Third-Party SDK Trackers: No advertising networks, marketing SDKs, or background analytics engines have execution privileges within the app."
+                        "Zero Dynamic Code Loading: This application never downloads or executes external .dex, .jar, or .so payloads at runtime.",
+                        "R8 Minification & Safe Logging: Release builds enable R8/ProGuard shrinking and strip sensitive debug logs so card, token, and payout payloads are never logged.",
+                        "Server-Side Payment Secrets: Stripe secret keys remain strictly inside authenticated Cloud Functions—never bundled into the Android binary."
                     )
                 )
 
-                // Pillar 3: Injection Prevention & Data Sanitation
+                // Pillar 3: Injection Prevention & Safe Formats
                 SecurityPillarCard(
-                    title = "3. SQL Injection & Memory Safety",
+                    title = "3. SQL Injection & Formula Safety",
                     icon = Icons.Default.VpnKey,
                     points = listOf(
-                        "Parameterized Queries: Jetpack Room SQLite DAO utilizes 100% compile-time verified parameterized queries, completely neutralizing SQL injection risks.",
-                        "Type-Safe Navigation: App routing and argument serialization strictly use Kotlinx Serialization type-safe keys without reflective string evaluation.",
-                        "Input Normalization: Currency formatting, VAT calculations, and IBAN strings undergo strict regular expression validation prior to persistence."
+                        "Parameterized Queries: Room SQLite DAOs use compile-time verified parameterized queries to prevent SQL injection.",
+                        "CSV Formula Escaping: Invoice and quarterly VAT CSV exports neutralize spreadsheet formula prefixes before sharing.",
+                        "Strict Input Validation: IBAN, BIC, SEPA EPC069-12 QR payloads, currency codes, and Firestore document schemas are validated before persistence or sync."
                     )
                 )
 
-                // Pillar 4: Authentication & Authorization
+                // Pillar 4: Aegis Identity & Cloud Authorization
                 SecurityPillarCard(
-                    title = "4. Authentication & Access Protection",
+                    title = "4. Aegis Identity, Biometrics & Firestore Rules",
                     icon = Icons.Default.Lock,
                     points = listOf(
-                        "Biometric & PIN Lock: Optional biometric / passkey verification can be enabled in Account Settings for sensitive merchant actions.",
-                        "Protected Destructive Actions: Irreversible operations (such as deleting an invoice or wiping merchant settings) require explicit secondary confirmation dialogs.",
-                        "Session Cleansing: Logging out purges transient in-memory authentication states and active cache buffers."
+                        "Hardware-Backed DID & ECDSA Step-Up: An EC P-256 device key stored in Android Keystore signs challenge nonces prior to payouts, IBAN/BIC changes, client deletions, and SOC policy updates.",
+                        "Tamper-Evident Merkle Audit Trail: Security events form a SHA-256 Merkle chain synced append-only to Firestore (users/{uid}/aegis_merkle_audit) where updates and deletes are denied by rule.",
+                        "Biometric App Lock: Optional BiometricPrompt lock protects app resume and destructive actions with explicit user confirmation."
                     )
                 )
 
