@@ -113,7 +113,9 @@ fun SecurityOperationsScreen(
     onAegisRotateIdentity: () -> Unit = {},
     onAegisToggleStepUp: (Boolean) -> Unit = {},
     onAegisGenerateProof: (String, String) -> Unit = { _, _ -> },
-    onAegisVerifyMerkle: () -> Unit = {}
+    onAegisVerifyMerkle: () -> Unit = {},
+    onAegisSyncCloud: () -> Unit = {},
+    onAegisExportAuditJson: () -> String? = { null }
 ) {
     BackHandler(onBack = onBack)
 
@@ -276,7 +278,9 @@ fun SecurityOperationsScreen(
                                 onRotateIdentity = onAegisRotateIdentity,
                                 onToggleChallengeStepUp = onAegisToggleStepUp,
                                 onGenerateProof = onAegisGenerateProof,
-                                onVerifyMerkleChain = onAegisVerifyMerkle
+                                onVerifyMerkleChain = onAegisVerifyMerkle,
+                                onSyncMerkleCloud = onAegisSyncCloud,
+                                onExportAuditJson = onAegisExportAuditJson
                             )
                         }
                     }

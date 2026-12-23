@@ -20,231 +20,14 @@ import org.json.JSONObject
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
-data class AegisDidProfile(
-    val did: String,
-    val alias: String,
-    val publicKeyHex: String,
-    val keyAlgorithm: String = "EC-P256 / SHA256withECDSA",
-    val isHardwareKeystore: Boolean,
-    val createdAt: Long = System.currentTimeMillis()
-)
-
-data class AegisAuthChallenge(
-    val nonceHex: String,
-    val signatureHex: String,
-    val actionLabel: String,
-    val did: String,
-    val verified: Boolean,
-    val timestamp: Long = System.currentTimeMillis()
-)
-
-data class AegisMerkleBlock(
-    val blockHeight: Int,
-    val hash: String,
-    val previousHash: String,
-    val merkleRoot: String,
-    val action: String,
-    val subjectDid: String,
-    val summary: String,
-    val signatureHex: String,
-    val timestamp: Long
-)
-
-data class AegisVerificationReport(
-    val isValid: Boolean,
-    val blocksChecked: Int,
-    val computedMerkleRoot: String,
-    val failureReason: String? = null
-)
-
-data class AegisProofResult(
-    val statement: String,
-    val proofHash: String,
-    val commitmentHex: String,
-    val challengeHex: String,
-    val responseHex: String,
-    val isValid: Boolean,
-    val timestamp: Long = System.currentTimeMillis()
-)
-
-data class AegisIdentityState(
-    val profile: AegisDidProfile? = null,
-    val requireChallengeForSensitiveActions: Boolean = true,
-    val lastChallenge: AegisAuthChallenge? = null,
-    val lastProof: AegisProofResult? = null,
-    val auditChain: List<AegisMerkleBlock> = emptyList(),
-    val verificationReport: AegisVerificationReport? = null,
-    val syncedRemoteBlocksCount: Int = 0,
-    val statusMessage: String? = null
-)
-
-/**
- * Pure JVM cryptographic utilities adapted from Aegis Secure Identity & Supervision Grid:
- * - SHA-256 hashing
- * - Binary Merkle root calculation and full chain integrity verification
- * - Cryptographically random nonces
- * - Salted blinded commitment (zero-disclosure) attestation proofs
- */
-object AegisCryptoEngine {
-    const val GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000"
-    private val secureRandom = SecureRandom()
-
-    fun bytesToHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
-        for (b in bytes) {
-            append(String.format("%02x", b))
-        }
-    }
-
-    fun hexToBytes(hex: String): ByteArray {
-        val clean = hex.replace(Regex("[^0-9a-fA-F]"), "")
-        if (clean.length % 2 != 0) return ByteArray(0)
-        return ByteArray(clean.length / 2) { i ->
-            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-    }
-
-    fun sha256Hex(message: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(message.toByteArray(Charsets.UTF_8))
-        return bytesToHex(digest)
-    }
-
-    fun computeMerkleRoot(leaves: List<String>): String {
-        if (leaves.isEmpty()) return sha256Hex("EMPTY_TREE")
-        if (leaves.size == 1) return leaves.first()
-        var currentLevel = leaves
-        while (currentLevel.size > 1) {
-            val nextLevel = ArrayList<String>((currentLevel.size + 1) / 2)
-            var i = 0
-            while (i < currentLevel.size) {
-                val left = currentLevel[i]
-                val right = if (i + 1 < currentLevel.size) currentLevel[i + 1] else left
-                nextLevel.add(sha256Hex(left + right))
-                i += 2
-            }
-            currentLevel = nextLevel
-        }
-        return currentLevel.first()
-    }
-
-    fun computeBlockHash(
-        blockHeight: Int,
-        previousHash: String,
-        action: String,
-        subjectDid: String,
-        summary: String,
-        timestamp: Long
-    ): String {
-        val canonical = "$blockHeight|$previousHash|$action|$subjectDid|$summary|$timestamp"
-        return sha256Hex(canonical)
-    }
-
-    fun verifyMerkleChain(blocks: List<AegisMerkleBlock>): AegisVerificationReport {
-        if (blocks.isEmpty()) {
-            return AegisVerificationReport(
-                isValid = true,
-                blocksChecked = 0,
-                computedMerkleRoot = computeMerkleRoot(emptyList())
-            )
-        }
-
-        val sorted = blocks.sortedBy { it.blockHeight }
-        for (i in sorted.indices) {
-            val block = sorted[i]
-            if (i == 0 && block.blockHeight == 1 && block.previousHash != GENESIS_HASH) {
-                return AegisVerificationReport(
-                    isValid = false,
-                    blocksChecked = i + 1,
-                    computedMerkleRoot = computeMerkleRoot(sorted.map { it.hash }),
-                    failureReason = "Genesis block #1 parent hash mismatch."
-                )
-            }
-            if (i > 0) {
-                val prev = sorted[i - 1]
-                if (block.blockHeight != prev.blockHeight + 1 || block.previousHash != prev.hash) {
-                    return AegisVerificationReport(
-                        isValid = false,
-                        blocksChecked = i + 1,
-                        computedMerkleRoot = computeMerkleRoot(sorted.map { it.hash }),
-                        failureReason = "Chain link broken between block #${prev.blockHeight} and #${block.blockHeight}."
-                    )
-                }
-            }
-            val expectedHash = computeBlockHash(
-                blockHeight = block.blockHeight,
-                previousHash = block.previousHash,
-                action = block.action,
-                subjectDid = block.subjectDid,
-                summary = block.summary,
-                timestamp = block.timestamp
-            )
-            if (block.hash != expectedHash) {
-                return AegisVerificationReport(
-                    isValid = false,
-                    blocksChecked = i + 1,
-                    computedMerkleRoot = computeMerkleRoot(sorted.map { it.hash }),
-                    failureReason = "Tampered payload detected in block #${block.blockHeight}."
-                )
-            }
-        }
-
-        val root = computeMerkleRoot(sorted.map { it.hash })
-        val latestStoredRoot = sorted.last().merkleRoot
-        if (latestStoredRoot != root) {
-            return AegisVerificationReport(
-                isValid = false,
-                blocksChecked = sorted.size,
-                computedMerkleRoot = root,
-                failureReason = "Merkle root anchor mismatch on latest block #${sorted.last().blockHeight}."
-            )
-        }
-
-        return AegisVerificationReport(
-            isValid = true,
-            blocksChecked = sorted.size,
-            computedMerkleRoot = root
-        )
-    }
-
-    fun generateChallengeNonce(bytes: Int = 32): String {
-        val buffer = ByteArray(bytes)
-        secureRandom.nextBytes(buffer)
-        return bytesToHex(buffer)
-    }
-
-    /**
-     * Generates a salted SHA-256 blinded commitment proof (Fiat-Shamir style).
-     * Never retains, returns, or exposes the underlying [secretClaim] or salt.
-     */
-    fun generateBlindedAttestation(
-        statement: String,
-        secretClaim: String
-    ): AegisProofResult {
-        val salt = generateChallengeNonce(16)
-        val commitment = sha256Hex("${secretClaim}:${salt}:COMMITMENT")
-        val challenge = sha256Hex("${statement}:${commitment}:CHALLENGE")
-        val response = sha256Hex("${challenge}:${salt}:RESPONSE")
-        val proofHash = sha256Hex("ZKP:${commitment}:${challenge}:${response}")
-        return AegisProofResult(
-            statement = statement,
-            proofHash = "zkp:aegis:${proofHash.take(24)}",
-            commitmentHex = "0x${commitment.take(32)}",
-            challengeHex = "0x${challenge.take(24)}",
-            responseHex = "0x${response.take(32)}",
-            isValid = secretClaim.isNotBlank() && statement.isNotBlank()
-        )
-    }
-}
-
 /**
  * Hardware-backed Android Keystore (EC P-256) Sovereign Identity & Supervision Layer
- * fused with Firebase Auth. Keeps private keys exclusively inside the device Keystore
- * and records security events inside a tamper-evident SHA-256 Merkle audit chain.
+ * fused on top of Firebase Auth. Keeps private keys exclusively inside the device Keystore,
+ * guards challenges with single-use nonce replay protection, and anchors security events
+ * inside a tamper-evident SHA-256 Merkle audit chain synced append-only to Cloud Firestore.
  */
 class AegisIdentityManager(
     context: Context,
@@ -259,6 +42,9 @@ class AegisIdentityManager(
     private val lock = Any()
     private val _state = MutableStateFlow(AegisIdentityState())
     val state: StateFlow<AegisIdentityState> = _state.asStateFlow()
+
+    // Bounded in-memory set of consumed single-use challenge nonces to block replay attacks
+    private val usedChallengeNonces = LinkedHashSet<String>()
 
     // In-memory fallback keypair cache exclusively for JVM/Robolectric tests without AndroidKeyStore
     private val jvmFallbackKeys = mutableMapOf<String, KeyPair>()
@@ -294,7 +80,8 @@ class AegisIdentityManager(
         }
 
         val chain = loadChain(userId)
-        val updatedChain = if (chain.isEmpty()) {
+        val createdGenesis = chain.isEmpty()
+        val updatedChain = if (createdGenesis) {
             listOf(
                 buildSignedBlock(
                     userId = userId,
@@ -308,14 +95,74 @@ class AegisIdentityManager(
             chain
         }
 
-        val report = AegisCryptoEngine.verifyMerkleChain(updatedChain)
+        if (createdGenesis) {
+            queueCloudPush(userId, updatedChain.first(), updatedChain.size)
+        }
+
+        val report = verifyChainInternal(userId, profile.did, updatedChain)
         _state.value = _state.value.copy(
             profile = profile,
-            requireChallengeForSensitiveActions = prefs.getBoolean(KEY_REQUIRE_CHALLENGE_PREFIX + userIdHash(userId), true),
+            requireChallengeForSensitiveActions = prefs.getBoolean(
+                KEY_REQUIRE_CHALLENGE_PREFIX + userIdHash(userId),
+                true
+            ),
             auditChain = updatedChain,
-            verificationReport = report
+            verificationReport = report,
+            replayGuardCount = usedChallengeNonces.size
         )
         profile
+    }
+
+    /**
+     * Runs the fused Aegis session authentication gate immediately after Firebase Auth sign-in:
+     * provisions/loads the hardware-backed DID, signs & verifies a single-use ECDSA nonce,
+     * records a SESSION_AUTHENTICATED Merkle block, and schedules append-only cloud sync.
+     */
+    fun authenticateSession(userId: String, alias: String): AegisAuthChallenge = synchronized(lock) {
+        val profile = ensureIdentityProvisioned(userId, alias)
+        val challenge = runSingleUseChallengeInternal(userId, profile.did, "Firebase Session Auth")
+        appendAuditBlockInternal(
+            userId = userId,
+            action = if (challenge.verified) "SESSION_AUTHENTICATED" else "AUTH_CHALLENGE_FAILED",
+            summary = if (challenge.verified) {
+                "Verified Aegis EC-P256 session bound to Firebase UID"
+            } else {
+                "Aegis session challenge failed on sign-in"
+            }
+        )
+        _state.value = _state.value.copy(
+            sessionVerified = challenge.verified,
+            lastSessionVerifiedAt = if (challenge.verified) challenge.timestamp else null,
+            lastChallenge = challenge,
+            replayGuardCount = usedChallengeNonces.size,
+            statusMessage = if (challenge.verified) {
+                "Aegis session guard verified"
+            } else {
+                "Aegis session verification failed"
+            }
+        )
+        challenge
+    }
+
+    /**
+     * Anchors sign-out in the Merkle audit trail and resets active session/replay state.
+     */
+    fun recordSessionSignOut(userId: String) = synchronized(lock) {
+        if (_state.value.profile != null || loadProfile(userId) != null) {
+            appendAuditBlockInternal(
+                userId = userId,
+                action = "SESSION_SIGNED_OUT",
+                summary = "Session terminated and transient challenge nonces cleared"
+            )
+        }
+        usedChallengeNonces.clear()
+        _state.value = _state.value.copy(
+            sessionVerified = false,
+            lastSessionVerifiedAt = null,
+            lastChallenge = null,
+            replayGuardCount = 0,
+            statusMessage = "Session signed out"
+        )
     }
 
     fun rotateDeviceIdentity(userId: String, alias: String): AegisDidProfile = synchronized(lock) {
@@ -342,12 +189,16 @@ class AegisIdentityManager(
         )
         val updatedChain = chain + block
         saveChain(userId, updatedChain)
-        val report = AegisCryptoEngine.verifyMerkleChain(updatedChain)
+        queueCloudPush(userId, block, updatedChain.size)
+
+        val report = verifyChainInternal(userId, rotated.did, updatedChain)
+        usedChallengeNonces.clear()
         _state.value = _state.value.copy(
             profile = rotated,
             auditChain = updatedChain,
             verificationReport = report,
             lastChallenge = null,
+            replayGuardCount = 0,
             statusMessage = "Device identity rotated and anchored to block #${block.blockHeight}"
         )
         rotated
@@ -374,41 +225,47 @@ class AegisIdentityManager(
     }
 
     fun verifyChallenge(userId: String, nonceHex: String, signatureHex: String): Boolean = synchronized(lock) {
-        runCatching {
-            val keyAlias = keyAliasForUser(userId)
-            val publicKey = getPublicKey(keyAlias) ?: return@runCatching false
-            val sigBytes = AegisCryptoEngine.hexToBytes(signatureHex)
-            if (sigBytes.isEmpty()) return@runCatching false
-            val sig = Signature.getInstance(SIGNATURE_ALGORITHM)
-            sig.initVerify(publicKey)
-            sig.update(nonceHex.toByteArray(Charsets.UTF_8))
-            sig.verify(sigBytes)
-        }.getOrDefault(false)
+        verifyRawSignature(userId, nonceHex, signatureHex)
     }
 
-    fun verifySessionChallenge(userId: String, actionLabel: String = "Session Verification"): AegisAuthChallenge = synchronized(lock) {
-        val profile = ensureIdentityProvisioned(userId, _state.value.profile?.alias ?: "Oistars Operator")
-        val nonce = AegisCryptoEngine.generateChallengeNonce(32)
-        val signature = signChallenge(userId, nonce)
-        val verified = verifyChallenge(userId, nonce, signature)
-        val challenge = AegisAuthChallenge(
-            nonceHex = nonce,
-            signatureHex = signature,
-            actionLabel = actionLabel,
-            did = profile.did,
-            verified = verified
-        )
-        appendAuditBlockInternal(
-            userId = userId,
-            action = if (verified) "AUTH_CHALLENGE_VERIFIED" else "AUTH_CHALLENGE_FAILED",
-            summary = "$actionLabel (${if (verified) "ECDSA verified" else "verification failed"})"
-        )
-        _state.value = _state.value.copy(
-            lastChallenge = challenge,
-            statusMessage = if (verified) "Device key challenge verified" else "Device key challenge failed"
-        )
-        challenge
+    /**
+     * Verifies an ECDSA signature against the user's device public key and enforces single-use
+     * nonce consumption to block replay attacks.
+     */
+    fun verifyChallengeOnce(userId: String, nonceHex: String, signatureHex: String): Boolean = synchronized(lock) {
+        if (nonceHex.isBlank() || usedChallengeNonces.contains(nonceHex)) {
+            return@synchronized false
+        }
+        val valid = verifyRawSignature(userId, nonceHex, signatureHex)
+        if (valid) {
+            trackConsumedNonce(nonceHex)
+            _state.value = _state.value.copy(replayGuardCount = usedChallengeNonces.size)
+        }
+        valid
     }
+
+    fun verifySessionChallenge(userId: String, actionLabel: String = "Session Verification"): AegisAuthChallenge =
+        synchronized(lock) {
+            val profile = ensureIdentityProvisioned(userId, _state.value.profile?.alias ?: "Oistars Operator")
+            val challenge = runSingleUseChallengeInternal(userId, profile.did, actionLabel)
+            appendAuditBlockInternal(
+                userId = userId,
+                action = if (challenge.verified) "AUTH_CHALLENGE_VERIFIED" else "AUTH_CHALLENGE_FAILED",
+                summary = "$actionLabel (${if (challenge.verified) "ECDSA verified" else "verification failed"})"
+            )
+            _state.value = _state.value.copy(
+                sessionVerified = challenge.verified || _state.value.sessionVerified,
+                lastSessionVerifiedAt = if (challenge.verified) challenge.timestamp else _state.value.lastSessionVerifiedAt,
+                lastChallenge = challenge,
+                replayGuardCount = usedChallengeNonces.size,
+                statusMessage = if (challenge.verified) {
+                    "Device key challenge verified"
+                } else {
+                    "Device key challenge failed"
+                }
+            )
+            challenge
+        }
 
     fun generateZeroDisclosureProof(
         userId: String,
@@ -432,8 +289,13 @@ class AegisIdentityManager(
         appendAuditBlockInternal(userId, action, summary)
     }
 
-    fun verifyAuditChain(): AegisVerificationReport = synchronized(lock) {
-        val report = AegisCryptoEngine.verifyMerkleChain(_state.value.auditChain)
+    fun verifyAuditChain(userId: String? = null): AegisVerificationReport = synchronized(lock) {
+        val profile = _state.value.profile
+        val report = if (userId != null && profile != null) {
+            verifyChainInternal(userId, profile.did, _state.value.auditChain)
+        } else {
+            AegisCryptoEngine.verifyMerkleChain(_state.value.auditChain)
+        }
         _state.value = _state.value.copy(
             verificationReport = report,
             statusMessage = if (report.isValid) {
@@ -445,6 +307,37 @@ class AegisIdentityManager(
         report
     }
 
+    fun exportAuditChainJson(userId: String): String = synchronized(lock) {
+        val profile = _state.value.profile ?: loadProfile(userId)
+        val chain = _state.value.auditChain.ifEmpty { loadChain(userId) }
+        val report = AegisCryptoEngine.verifyMerkleChain(chain)
+        val blocksArr = JSONArray()
+        for (b in chain) {
+            blocksArr.put(
+                JSONObject().apply {
+                    put("blockHeight", b.blockHeight)
+                    put("action", b.action)
+                    put("subjectDid", b.subjectDid)
+                    put("summary", b.summary)
+                    put("hash", b.hash)
+                    put("previousHash", b.previousHash)
+                    put("merkleRoot", b.merkleRoot)
+                    put("signatureHex", b.signatureHex)
+                    put("timestamp", b.timestamp)
+                }
+            )
+        }
+        JSONObject().apply {
+            put("schema", "aegis-merkle-audit/v1")
+            put("did", profile?.did.orEmpty())
+            put("keyAlgorithm", profile?.keyAlgorithm ?: "EC-P256 / SHA256withECDSA")
+            put("integrityValid", report.isValid)
+            put("blocksCount", chain.size)
+            put("merkleRoot", report.computedMerkleRoot)
+            put("blocks", blocksArr)
+        }.toString(2)
+    }
+
     /**
      * Syncs the tamper-evident Merkle audit trail with append-only Cloud Firestore storage
      * (`users/{userId}/aegis_merkle_audit/{blockId}`), falling back safely to local-only
@@ -453,6 +346,10 @@ class AegisIdentityManager(
     suspend fun syncChainWithFirestore(userId: String): Result<Int> {
         val db = resolveFirestore()
             ?: return Result.success(synchronized(lock) { _state.value.auditChain.size })
+
+        synchronized(lock) {
+            _state.value = _state.value.copy(isSyncingCloud = true, cloudSyncError = null)
+        }
 
         return runCatching {
             val collection = db.collection("users")
@@ -478,9 +375,10 @@ class AegisIdentityManager(
             }.sortedBy { it.blockHeight }
 
             val localBlocks = synchronized(lock) { loadChain(userId) }.sortedBy { it.blockHeight }
-            val mergedBlocks = if (remoteBlocks.size > localBlocks.size &&
-                AegisCryptoEngine.verifyMerkleChain(remoteBlocks).isValid
-            ) {
+            val currentDid = synchronized(lock) { _state.value.profile?.did.orEmpty() }
+            val remoteValid = remoteBlocks.isNotEmpty() &&
+                verifyChainInternal(userId, currentDid, remoteBlocks).isValid
+            val mergedBlocks = if (remoteBlocks.size > localBlocks.size && remoteValid) {
                 synchronized(lock) { saveChain(userId, remoteBlocks) }
                 remoteBlocks
             } else {
@@ -490,22 +388,30 @@ class AegisIdentityManager(
             val remoteHeights = remoteBlocks.map { it.blockHeight }.toSet()
             var pushedCount = remoteBlocks.size
             for (block in mergedBlocks) {
-                if (block.blockHeight !in remoteHeights) {
-                    if (pushBlockToFirestore(userId, block)) {
-                        pushedCount++
-                    }
+                if (block.blockHeight !in remoteHeights && pushBlockToFirestore(userId, block)) {
+                    pushedCount++
                 }
             }
 
             synchronized(lock) {
-                val report = AegisCryptoEngine.verifyMerkleChain(mergedBlocks)
+                val report = verifyChainInternal(userId, currentDid, mergedBlocks)
                 _state.value = _state.value.copy(
                     auditChain = mergedBlocks,
                     verificationReport = report,
-                    syncedRemoteBlocksCount = pushedCount
+                    syncedRemoteBlocksCount = pushedCount,
+                    isSyncingCloud = false,
+                    lastCloudSyncAt = System.currentTimeMillis(),
+                    cloudSyncError = null
                 )
             }
             pushedCount
+        }.onFailure { err ->
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    isSyncingCloud = false,
+                    cloudSyncError = err.message ?: "Offline; using local Merkle chain"
+                )
+            }
         }
     }
 
@@ -534,6 +440,67 @@ class AegisIdentityManager(
         }.getOrDefault(false)
     }
 
+    private fun verifyRawSignature(userId: String, nonceHex: String, signatureHex: String): Boolean =
+        runCatching {
+            val keyAlias = keyAliasForUser(userId)
+            val publicKey = getPublicKey(keyAlias) ?: return@runCatching false
+            val sigBytes = AegisCryptoEngine.hexToBytes(signatureHex)
+            if (sigBytes.isEmpty()) return@runCatching false
+            val sig = Signature.getInstance(SIGNATURE_ALGORITHM)
+            sig.initVerify(publicKey)
+            sig.update(nonceHex.toByteArray(Charsets.UTF_8))
+            sig.verify(sigBytes)
+        }.getOrDefault(false)
+
+    private fun runSingleUseChallengeInternal(
+        userId: String,
+        did: String,
+        actionLabel: String
+    ): AegisAuthChallenge {
+        val nonce = AegisCryptoEngine.generateChallengeNonce(32)
+        val signature = signChallenge(userId, nonce)
+        val verified = if (usedChallengeNonces.contains(nonce)) {
+            false
+        } else {
+            verifyRawSignature(userId, nonce, signature).also { ok ->
+                if (ok) trackConsumedNonce(nonce)
+            }
+        }
+        return AegisAuthChallenge(
+            nonceHex = nonce,
+            signatureHex = signature,
+            actionLabel = actionLabel,
+            did = did,
+            verified = verified
+        )
+    }
+
+    private fun trackConsumedNonce(nonceHex: String) {
+        if (usedChallengeNonces.size >= MAX_TRACKED_NONCES) {
+            val iterator = usedChallengeNonces.iterator()
+            if (iterator.hasNext()) {
+                iterator.next()
+                iterator.remove()
+            }
+        }
+        usedChallengeNonces.add(nonceHex)
+    }
+
+    private fun verifyChainInternal(
+        userId: String,
+        currentDid: String,
+        blocks: List<AegisMerkleBlock>
+    ): AegisVerificationReport {
+        val verifier: ((AegisMerkleBlock) -> Boolean)? = if (currentDid.isBlank()) {
+            null
+        } else {
+            { block ->
+                if (block.subjectDid != currentDid) true else verifyRawSignature(userId, block.hash, block.signatureHex)
+            }
+        }
+        return AegisCryptoEngine.verifyMerkleChain(blocks, verifier)
+    }
+
     private fun blockDocId(height: Int): String = "block_${height.toString().padStart(6, '0')}"
 
     private fun appendAuditBlockInternal(userId: String, action: String, summary: String): AegisMerkleBlock {
@@ -542,21 +509,26 @@ class AegisIdentityManager(
         val block = buildSignedBlock(userId, chain, action, profile.did, summary)
         val updatedChain = chain + block
         saveChain(userId, updatedChain)
-        val report = AegisCryptoEngine.verifyMerkleChain(updatedChain)
+        val report = verifyChainInternal(userId, profile.did, updatedChain)
         _state.value = _state.value.copy(
             auditChain = updatedChain,
             verificationReport = report
         )
+        queueCloudPush(userId, block, updatedChain.size)
+        return block
+    }
+
+    private fun queueCloudPush(userId: String, block: AegisMerkleBlock, maxCount: Int) {
         syncScope.launch {
             if (pushBlockToFirestore(userId, block)) {
                 synchronized(lock) {
                     _state.value = _state.value.copy(
-                        syncedRemoteBlocksCount = (_state.value.syncedRemoteBlocksCount + 1).coerceAtMost(updatedChain.size)
+                        syncedRemoteBlocksCount = (_state.value.syncedRemoteBlocksCount + 1).coerceAtMost(maxCount),
+                        lastCloudSyncAt = System.currentTimeMillis()
                     )
                 }
             }
         }
-        return block
     }
 
     private fun buildSignedBlock(
@@ -721,5 +693,25 @@ class AegisIdentityManager(
         private const val KEY_PROFILE_PREFIX = "aegis_profile_"
         private const val KEY_CHAIN_PREFIX = "aegis_chain_"
         private const val KEY_REQUIRE_CHALLENGE_PREFIX = "aegis_req_challenge_"
+        private const val MAX_TRACKED_NONCES = 256
+
+        fun probeDeviceSecurityReadiness(): AegisDeviceReadiness {
+            val hardwareAvailable = runCatching {
+                KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                true
+            }.getOrDefault(false)
+            val ecAvailable = runCatching {
+                val gen = KeyPairGenerator.getInstance("EC")
+                gen.initialize(ECGenParameterSpec("secp256r1"))
+                gen.generateKeyPair() != null
+            }.getOrDefault(false)
+            val aesAvailable = AegisCryptoEngine.probeAes256GcmSupport()
+            return AegisDeviceReadiness(
+                keystoreReady = hardwareAvailable || ecAvailable,
+                hardwareBackedEcAvailable = hardwareAvailable,
+                aes256GcmAvailable = aesAvailable,
+                constantTimeVerifyActive = true
+            )
+        }
     }
 }

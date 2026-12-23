@@ -5,8 +5,8 @@ This file documents the complete metadata and debug configuration required for G
 ## Package Information
 
 ```
-Package Name: com.oistars.oistarsbillings2
-Application ID: com.oistars.oistarsbillings2
+Package Name: com.oistars.billings
+Application ID: com.oistars.billings
 Billing Owner: Jürgen Paul Westerveld (westerveldjp@gmail.com)
 Minimum SDK: 24 (Android 7.0)
 Target SDK: 36 (Android 16)
@@ -285,7 +285,7 @@ export KEY_PASSWORD=your-secure-password
 adb logcat | grep FATAL
 
 # Monitor app-specific crashes
-adb logcat | grep com.oistars.oistarsbillings2
+adb logcat | grep com.oistars.billings
 ```
 
 ### Firebase Crashlytics (Optional)

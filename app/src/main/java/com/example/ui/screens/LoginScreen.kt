@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.data.firebase.FirebaseAuthManager
+import com.example.data.security.AegisIdentityManager
 import com.example.ui.components.CONTACT_SERVICE_EMAIL
 import com.example.ui.components.ContactServiceDialog
 import com.example.ui.components.DataSafetyPolicyDialog
@@ -70,6 +71,7 @@ fun LoginScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val authManager = remember(context) { FirebaseAuthManager(context) }
+    val aegisReadiness = remember { AegisIdentityManager.probeDeviceSecurityReadiness() }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
@@ -172,7 +174,9 @@ fun LoginScreen(
                     Surface(
                         color = OceanBlue.copy(alpha = 0.08f),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_aegis_status_card")
                     ) {
                         Row(
                             modifier = Modifier
@@ -183,15 +187,27 @@ fun LoginScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CloudDone,
-                                contentDescription = null,
-                                tint = OceanBlue,
+                                contentDescription = "Aegis Security Layer Status",
+                                tint = if (aegisReadiness.keystoreReady) StatusPaid else OceanBlue,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "Firebase Auth + Aegis EC-P256 device DID & Merkle audit",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Firebase Auth + Aegis Authentication Layer",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(if (aegisReadiness.hardwareBackedEcAvailable) "Android Keystore EC-P256" else "EC-P256 Enclave")
+                                        if (aegisReadiness.aes256GcmAvailable) append(" • AES-256-GCM")
+                                        append(" • Replay-Protected Merkle")
+                                    },
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 

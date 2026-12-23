@@ -60,7 +60,7 @@ Oistars Billings is engineered with layered defenses:
    - Core financial logic and SQLite entities are protected against reverse engineering.
 
 3. **Isolated SQLite Sandbox**:
-   - Customer records, invoices, and client data are stored in a private Android sandbox database (`/data/data/com.oistars.oistarsbillings2/databases/`).
+   - Customer records, invoices, and client data are stored in a private Android sandbox database (`/data/data/com.oistars.billings/databases/`).
    - All queries use parameterized Room PreparedStatements, preventing SQL injection.
 
 4. **Cryptographic Standards**:

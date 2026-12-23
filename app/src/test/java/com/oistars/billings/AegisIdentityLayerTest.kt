@@ -181,5 +181,70 @@ class AegisIdentityLayerTest {
         composeTestRule.onNodeWithText("INTACT").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("aegis_verify_merkle_btn").performScrollTo().performClick()
         assertTrue(merkleCalled)
+        composeTestRule.onNodeWithTag("aegis_session_status_badge").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("aegis_sync_cloud_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("aegis_export_json_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("aegis_audit_filter_auth").performScrollTo().performClick()
+    }
+
+    @Test
+    fun `aes 256 gcm round trip succeeds and rejects tampered ciphertext or wrong key`() {
+        val key = AegisCryptoEngine.generateAes256Key()
+        val wrongKey = AegisCryptoEngine.generateAes256Key()
+        val payload = "sensitive-aegis-session-attestation"
+
+        val encrypted = AegisCryptoEngine.encryptAesGcm(payload, key)
+        assertEquals("AES-256-GCM", encrypted.algorithm)
+        assertEquals(24, encrypted.ivHex.length)
+        assertEquals(32, encrypted.authTagHex.length)
+        assertEquals(payload, AegisCryptoEngine.decryptAesGcm(encrypted, key))
+
+        val tamperedTag = encrypted.copy(
+            authTagHex = if (encrypted.authTagHex.startsWith("00")) "ff" + encrypted.authTagHex.drop(2)
+            else "00" + encrypted.authTagHex.drop(2)
+        )
+        assertTrue(runCatching { AegisCryptoEngine.decryptAesGcm(tamperedTag, key) }.isFailure)
+        assertTrue(runCatching { AegisCryptoEngine.decryptAesGcm(encrypted, wrongKey) }.isFailure)
+    }
+
+    @Test
+    fun `single use nonce replay guard rejects reused challenge and genesis deletion is caught`() {
+        manager.ensureIdentityProvisioned("user-replay", "Jürgen Paul Westerveld")
+        val nonce = AegisCryptoEngine.generateChallengeNonce(32)
+        val sig = manager.signChallenge("user-replay", nonce)
+
+        assertTrue("First use of nonce must succeed", manager.verifyChallengeOnce("user-replay", nonce, sig))
+        assertFalse("Replayed nonce must be rejected", manager.verifyChallengeOnce("user-replay", nonce, sig))
+
+        manager.appendAuditBlock("user-replay", "CONTAINMENT_APPROVED", "Block 2")
+        val withoutGenesis = manager.state.value.auditChain.drop(1)
+        val report = AegisCryptoEngine.verifyMerkleChain(withoutGenesis)
+        assertFalse("Deleting genesis block must fail verification", report.isValid)
+        assertTrue(report.failureReason!!.contains("Genesis"))
+    }
+
+    @Test
+    fun `session authentication lifecycle verifies signatures anchors signout and exports json`() {
+        val challenge = manager.authenticateSession("user-session", "Jürgen Paul Westerveld")
+        assertTrue(challenge.verified)
+        assertTrue(manager.state.value.sessionVerified)
+        assertTrue(manager.state.value.replayGuardCount >= 1)
+        assertEquals("SESSION_AUTHENTICATED", manager.state.value.auditChain.last().action)
+
+        val verifiedReport = manager.verifyAuditChain("user-session")
+        assertTrue(verifiedReport.isValid)
+        assertTrue(verifiedReport.allSignaturesValid)
+        assertTrue(verifiedReport.signaturesChecked >= 1)
+
+        val exported = manager.exportAuditChainJson("user-session")
+        val exportedJson = org.json.JSONObject(exported)
+        assertEquals("aegis-merkle-audit/v1", exportedJson.getString("schema"))
+        assertTrue(exportedJson.getBoolean("integrityValid"))
+        assertTrue(exported.contains("SESSION_AUTHENTICATED"))
+
+        manager.recordSessionSignOut("user-session")
+        assertFalse(manager.state.value.sessionVerified)
+        assertEquals(0, manager.state.value.replayGuardCount)
+        assertEquals("SESSION_SIGNED_OUT", manager.state.value.auditChain.last().action)
     }
 }

@@ -1,7 +1,7 @@
 # 📘 Oistars Billings - Official User Manual & Store Operations Guide
 
 > **Enterprise Financial Management, Invoicing, Client Store Ledger & Instant Bankwire Platform**  
-> **Application Package**: `com.oistars.oistarsbillings2`  
+> **Application Package**: `com.oistars.billings`  
 > **Target Audience**: Business Owners, E-Commerce Brands, Freelancers, Financial Controllers, Google Play Store Reviewers  
 > **Lead Billing Owner**: Jurgen Paul Westerveld (`westerveldjp@gmail.com`)
 

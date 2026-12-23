@@ -16,11 +16,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -74,7 +76,9 @@ fun AegisIdentityPanel(
     onToggleChallengeStepUp: (Boolean) -> Unit,
     onGenerateProof: (statement: String, secretClaim: String) -> Unit,
     onVerifyMerkleChain: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSyncMerkleCloud: () -> Unit = {},
+    onExportAuditJson: () -> String? = { null }
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val successColor = if (isDark) StatusPaidDark else StatusPaid
@@ -82,14 +86,35 @@ fun AegisIdentityPanel(
     val clipboardManager = LocalClipboardManager.current
 
     var copiedDid by remember { mutableStateOf(false) }
+    var copiedAuditJson by remember { mutableStateOf(false) }
     var selectedStatement by remember { mutableStateOf("Owner Billing Authority") }
     var secretClaimInput by remember { mutableStateOf("") }
+    var auditSearchQuery by remember { mutableStateOf("") }
+    var selectedAuditFilter by remember { mutableStateOf("ALL") }
 
     val statements = listOf(
         "Owner Billing Authority",
         "Payout Approval Clearance",
         "Verified Device Session"
     )
+    val auditFilters = listOf("ALL", "AUTH", "KEYS", "AUDIT")
+    val filteredBlocks = remember(state.auditChain, auditSearchQuery, selectedAuditFilter) {
+        val q = auditSearchQuery.trim().lowercase()
+        state.auditChain.asReversed().filter { block ->
+            val matchesCategory = when (selectedAuditFilter) {
+                "AUTH" -> block.action.contains("SESSION") || block.action.contains("AUTH") || block.action.contains("ZKP")
+                "KEYS" -> block.action.contains("KEY") || block.action.contains("IDENTITY") || block.action.contains("POLICY")
+                "AUDIT" -> !block.action.contains("SESSION") && !block.action.contains("AUTH") && !block.action.contains("KEY") && !block.action.contains("IDENTITY")
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                block.action.lowercase().contains(q) ||
+                block.summary.lowercase().contains(q) ||
+                block.hash.lowercase().contains(q) ||
+                "#${block.blockHeight}".contains(q)
+            matchesCategory && matchesQuery
+        }
+    }
 
     Column(
         modifier = modifier
@@ -204,6 +229,51 @@ fun AegisIdentityPanel(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+
+                // Aegis Auth Layer Badges
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val sessionActive = state.sessionVerified
+                    Surface(
+                        color = (if (sessionActive) successColor else OceanBlue).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("aegis_session_status_badge")
+                    ) {
+                        Text(
+                            text = if (sessionActive) "SESSION VERIFIED" else "SESSION PENDING",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sessionActive) successColor else OceanBlue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        color = OceanBlue.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "REPLAY GUARD (${state.replayGuardCount})",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OceanBlue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "AES-256-GCM",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
 
@@ -465,11 +535,25 @@ fun AegisIdentityPanel(
                 }
 
                 val rootText = state.verificationReport?.computedMerkleRoot?.take(28) ?: "—"
+                val sigInfo = state.verificationReport?.let { rep ->
+                    if (rep.signaturesChecked > 0) " • ${rep.signaturesChecked} signed" else ""
+                }.orEmpty()
                 Text(
-                    text = "Merkle Root: ${rootText}… (${state.auditChain.size} blocks)",
+                    text = "Merkle Root: ${rootText}… (${state.auditChain.size} blocks$sigInfo)",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = when {
+                        state.isSyncingCloud -> "Syncing append-only audit chain with Cloud Firestore…"
+                        state.cloudSyncError != null -> "Offline fallback active • ${state.syncedRemoteBlocksCount} synced"
+                        else -> "Cloud Firestore synced: ${state.syncedRemoteBlocksCount} / ${state.auditChain.size} blocks"
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("aegis_cloud_sync_status")
                 )
 
                 OutlinedButton(
@@ -485,33 +569,109 @@ fun AegisIdentityPanel(
                     Text("Verify Chain Integrity", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
 
-                state.auditChain.asReversed().take(6).forEachIndexed { idx, block ->
-                    if (idx > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSyncMerkleCloud,
+                        enabled = !state.isSyncingCloud,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("aegis_sync_cloud_btn")
+                    ) {
+                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (state.isSyncingCloud) "Syncing…" else "Sync Cloud", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                    OutlinedButton(
+                        onClick = {
+                            val json = onExportAuditJson()
+                            if (!json.isNullOrBlank()) {
+                                clipboardManager.setText(AnnotatedString(json))
+                                copiedAuditJson = true
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("aegis_export_json_btn")
+                    ) {
+                        Icon(
+                            if (copiedAuditJson) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (copiedAuditJson) "Copied JSON" else "Copy JSON", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = auditSearchQuery,
+                    onValueChange = { auditSearchQuery = it },
+                    label = { Text("Filter audit blocks") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("aegis_audit_search_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    auditFilters.forEach { category ->
+                        FilterChip(
+                            selected = selectedAuditFilter == category,
+                            onClick = { selectedAuditFilter = category },
+                            label = { Text(category, fontSize = 10.sp, maxLines = 1) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("aegis_audit_filter_${category.lowercase()}")
+                        )
+                    }
+                }
+
+                if (filteredBlocks.isEmpty()) {
+                    Text(
+                        text = "No audit blocks match the current filter.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    filteredBlocks.take(8).forEachIndexed { idx, block ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "#${block.blockHeight} • ${block.action}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = block.hash.take(10),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = Color.Gray
+                                )
+                            }
                             Text(
-                                text = "#${block.blockHeight} • ${block.action}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = block.hash.take(10),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                color = Color.Gray
+                                text = block.summary,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = block.summary,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

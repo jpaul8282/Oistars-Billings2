@@ -278,7 +278,7 @@ fun MainBillingApp(
     }
 
     LaunchedEffect(currentUserId) {
-        aegisManager.ensureIdentityProvisioned(currentUserId, userName)
+        aegisManager.authenticateSession(currentUserId, userName)
         coroutineScope.launch(Dispatchers.IO) {
             aegisManager.syncChainWithFirestore(currentUserId)
         }
@@ -509,7 +509,20 @@ fun MainBillingApp(
                 aegisManager.generateZeroDisclosureProof(currentUserId, statement, claim)
             },
             onAegisVerifyMerkle = {
-                aegisManager.verifyAuditChain()
+                aegisManager.verifyAuditChain(currentUserId)
+            },
+            onAegisSyncCloud = {
+                coroutineScope.launch(Dispatchers.IO) {
+                    val result = aegisManager.syncChainWithFirestore(currentUserId)
+                    result.onSuccess { count ->
+                        snackbarHostState.showSnackbar("Aegis Merkle audit synced ($count blocks).")
+                    }.onFailure {
+                        snackbarHostState.showSnackbar("Cloud sync unavailable; local Merkle chain preserved.")
+                    }
+                }
+            },
+            onAegisExportAuditJson = {
+                aegisManager.exportAuditChainJson(currentUserId)
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -523,6 +536,7 @@ fun MainBillingApp(
             errorMessage = lockErrorMessage,
             onUnlock = { requestBiometricUnlock() },
             onSignOut = {
+                aegisManager.recordSessionSignOut(currentUserId)
                 isAppLocked = false
                 onSignOut()
             }
@@ -1069,6 +1083,7 @@ fun MainBillingApp(
                             viewModel.setDarkThemePreference(enabled)
                         },
                         onLogout = {
+                            aegisManager.recordSessionSignOut(currentUserId)
                             onSignOut()
                         },
                         onNavigateToPayouts = { currentDestination = NavigationDestination.PAYOUTS },
