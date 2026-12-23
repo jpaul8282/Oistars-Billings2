@@ -44,7 +44,9 @@ object VatSummaryCalculator {
         quarter: Int
     ): QuarterlyVatSummary {
         val matching = invoices.filter { inv ->
-            inv.invoiceStatus != InvoiceStatus.DRAFT && isInvoiceInQuarter(inv.issueDate, year, quarter)
+            inv.invoiceStatus != InvoiceStatus.DRAFT &&
+                inv.invoiceStatus != InvoiceStatus.QUOTE &&
+                isInvoiceInQuarter(inv.issueDate, year, quarter)
         }
 
         val rateBuckets = sortedMapOf<Double, Pair<Double, Double>>()

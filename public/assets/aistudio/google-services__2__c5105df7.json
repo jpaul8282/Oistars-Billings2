@@ -1,0 +1,167 @@
+{
+  "project_info": {
+    "project_number": "491783800500",
+    "firebase_url": "https://oistars-billings2-default-rtdb.firebaseio.com",
+    "project_id": "oistars-billings2",
+    "storage_bucket": "oistars-billings2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:491783800500:android:5a578002e2f76fdf1d39e1",
+        "android_client_info": {
+          "package_name": "com.oistars.billings"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCF-yeiYzP0Y5gipkR6CyLUg-k-2_MtKS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:491783800500:android:9eb0465fc5a737a31d39e1",
+        "android_client_info": {
+          "package_name": "com.oistars.oistarsbillings"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "491783800500-2uu43d90qdorbaltqgoalqilkmfm0360.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oistars.oistarsbillings",
+            "certificate_hash": "4f012251a41ff47616f23d58fb0b62958990f894"
+          }
+        },
+        {
+          "client_id": "491783800500-3lllamhbccsrhrh6gnhmt63a6ti36mnn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oistars.oistarsbillings",
+            "certificate_hash": "458aef8d6b9b7a73648cc732884eb173beeffb04"
+          }
+        },
+        {
+          "client_id": "491783800500-et8e0qfsjrsu3evhh2g8v3k4ibnc5qfh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oistars.oistarsbillings",
+            "certificate_hash": "8de48815f7b1f0e2dbd7702837700f873111cb78"
+          }
+        },
+        {
+          "client_id": "491783800500-o21pvpaevpllgl9s1tb9ikcd5cfidcis.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oistars.oistarsbillings",
+            "certificate_hash": "5038626d5dc5c91364fba6d36391837e85b382f1"
+          }
+        },
+        {
+          "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCF-yeiYzP0Y5gipkR6CyLUg-k-2_MtKS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:491783800500:android:9c366d9a2d91c2a21d39e1",
+        "android_client_info": {
+          "package_name": "com.oistars.oistarsbillings2"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "491783800500-614cfh8fmaeht6k77nc8m360vq2a9q2v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oistars.oistarsbillings2",
+            "certificate_hash": "5038626d5dc5c91364fba6d36391837e85b382f1"
+          }
+        },
+        {
+          "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCF-yeiYzP0Y5gipkR6CyLUg-k-2_MtKS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:491783800500:android:9029a18ed7babb371d39e1",
+        "android_client_info": {
+          "package_name": "com.oistars.oistarsbillingsv2"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCF-yeiYzP0Y5gipkR6CyLUg-k-2_MtKS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "491783800500-tvd8rqk296armmjrdjvccomq12272quo.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -169,6 +169,7 @@ object InvoicePdfExporter {
             InvoiceStatus.PENDING -> Color.parseColor("#FFDAD6") to Color.parseColor("#B3261E")
             InvoiceStatus.OVERDUE -> Color.parseColor("#FFDAD6") to Color.parseColor("#B3261E")
             InvoiceStatus.DRAFT -> Color.parseColor("#E1E2EC") to Color.parseColor("#44474E")
+            InvoiceStatus.QUOTE -> Color.parseColor("#DBEAFE") to Color.parseColor("#005AC1")
         }
 
         val badgeWidth = 90f

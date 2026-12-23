@@ -19,7 +19,11 @@ data class BusinessProfile(
     val defaultVatRate: Double = DEFAULT_VAT_RATE,
     val autoEmailReceipts: Boolean = true,
     val biometricLock: Boolean = false,
-    val isDarkTheme: Boolean = false
+    val isDarkTheme: Boolean = false,
+    val appLanguage: String = DEFAULT_APP_LANGUAGE,
+    val spatialEnabled: Boolean = true,
+    val spatialIntensity: Float = DEFAULT_SPATIAL_INTENSITY,
+    val spatialAmbientGrid: Boolean = true
 ) {
     val normalizedIban: String
         get() = ibanNumber.replace(Regex("\\s+"), "").uppercase()
@@ -59,6 +63,9 @@ data class BusinessProfile(
         const val DEFAULT_IBAN = "NL43 INGB 0006 3721 46"
         const val DEFAULT_BIC = "INGBNL2A"
         const val DEFAULT_VAT_RATE = 21.0
+        const val DEFAULT_APP_LANGUAGE = "system"
+        const val DEFAULT_SPATIAL_INTENSITY = 0.7f
+        val SUPPORTED_LANGUAGES = listOf("system", "en", "nl")
 
         private val IBAN_REGEX = Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$")
         private val BIC_REGEX = Regex("^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -86,9 +87,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import java.util.Locale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -115,13 +120,16 @@ import com.example.ui.screens.InvoicesScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.OwnerPayoutScreen
 import com.example.ui.screens.SecurityOperationsScreen
+import com.example.ui.screens.SpatialOverviewScreen
 import com.example.ui.screens.StoreCatalogScreen
 import com.example.ui.screens.SubscriptionsScreen
+import com.example.ui.spatial.ProvideSpatialState
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.viewmodel.ActiveStripePaymentSession
 import com.example.ui.viewmodel.BillingViewModel
+import com.example.util.AegisAuditPdfExporter
 import com.example.util.BiometricAuthHelper
 import com.example.util.BiometricAvailability
 import com.example.util.OverdueReminderNotifier
@@ -154,19 +162,76 @@ class MainActivity : FragmentActivity() {
         }.build(this)
 
         val profileStore = BusinessProfileStore(applicationContext)
-        val initialDarkTheme = profileStore.load().isDarkTheme
+        val initialProfile = profileStore.load()
+        val initialDarkTheme = initialProfile.isDarkTheme
+        val initialAppLanguage = initialProfile.appLanguage
+        val initialSpatialEnabled = initialProfile.spatialEnabled
+        val initialSpatialIntensity = initialProfile.spatialIntensity
+        val initialSpatialAmbientGrid = initialProfile.spatialAmbientGrid
 
         enableEdgeToEdge()
         setContent {
             var isDarkTheme by remember { mutableStateOf(initialDarkTheme) }
+            var appLanguage by remember { mutableStateOf(initialAppLanguage) }
+            var spatialEnabled by remember { mutableStateOf(initialSpatialEnabled) }
+            var spatialIntensity by remember { mutableStateOf(initialSpatialIntensity) }
+            var spatialAmbientGrid by remember { mutableStateOf(initialSpatialAmbientGrid) }
 
-            MyApplicationTheme(darkTheme = isDarkTheme) {
-                AuthGatedBillingRoot(
-                    isDarkTheme = isDarkTheme,
-                    onToggleDarkTheme = { enabled ->
-                        isDarkTheme = enabled
-                        profileStore.setDarkTheme(enabled)
-                    },
+            val baseContext = LocalContext.current
+            val baseConfig = LocalConfiguration.current
+            val (localizedConfig, localizedContext) = remember(appLanguage, baseConfig) {
+                val targetLocale = when (appLanguage.lowercase()) {
+                    "nl" -> Locale.forLanguageTag("nl-NL")
+                    "en" -> Locale.US
+                    else -> Locale.getDefault()
+                }
+                val configCopy = Configuration(baseConfig).apply {
+                    setLocale(targetLocale)
+                }
+                val resContext = baseContext.createConfigurationContext(configCopy)
+                val ctxCopy = object : android.content.ContextWrapper(baseContext) {
+                    override fun getResources() = resContext.resources
+                    override fun getAssets() = resContext.assets
+                }
+                configCopy to ctxCopy
+            }
+
+            CompositionLocalProvider(
+                LocalConfiguration provides localizedConfig,
+                LocalContext provides localizedContext
+            ) {
+                MyApplicationTheme(darkTheme = isDarkTheme) {
+                    ProvideSpatialState(
+                        enabled = spatialEnabled,
+                        intensity = spatialIntensity,
+                        ambientGridEnabled = spatialAmbientGrid
+                    ) {
+                    AuthGatedBillingRoot(
+                        isDarkTheme = isDarkTheme,
+                        onToggleDarkTheme = { enabled ->
+                            isDarkTheme = enabled
+                            profileStore.setDarkTheme(enabled)
+                        },
+                        appLanguage = appLanguage,
+                        onSelectLanguage = { lang ->
+                            appLanguage = lang
+                            profileStore.setAppLanguage(lang)
+                        },
+                        spatialEnabled = spatialEnabled,
+                        spatialIntensity = spatialIntensity,
+                        spatialAmbientGrid = spatialAmbientGrid,
+                        onToggleSpatialEnabled = { enabled ->
+                            spatialEnabled = enabled
+                            profileStore.setSpatialEnabled(enabled)
+                        },
+                        onChangeSpatialIntensity = { value ->
+                            spatialIntensity = value
+                            profileStore.setSpatialIntensity(value)
+                        },
+                        onToggleAmbientGrid = { enabled ->
+                            spatialAmbientGrid = enabled
+                            profileStore.setSpatialAmbientGrid(enabled)
+                        },
                     onPresentStripePaymentSheet = { session, onResult ->
                         activeResultHandler = onResult
                         PaymentConfiguration.init(applicationContext, session.publishableKey)
@@ -184,7 +249,9 @@ class MainActivity : FragmentActivity() {
                             configuration = config
                         )
                     }
-                )
+                    )
+                    }
+                }
             }
         }
     }
@@ -194,9 +261,24 @@ class MainActivity : FragmentActivity() {
 fun AuthGatedBillingRoot(
     isDarkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
+    appLanguage: String = "system",
+    onSelectLanguage: (String) -> Unit = {},
+    spatialEnabled: Boolean = true,
+    spatialIntensity: Float = 0.7f,
+    spatialAmbientGrid: Boolean = true,
+    onToggleSpatialEnabled: (Boolean) -> Unit = {},
+    onChangeSpatialIntensity: (Float) -> Unit = {},
+    onToggleAmbientGrid: (Boolean) -> Unit = {},
     onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val activityContext = remember(context) {
+        var ctx: android.content.Context? = context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+            ctx = ctx.baseContext
+        }
+        ctx ?: context
+    }
     val coroutineScope = rememberCoroutineScope()
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
     val authManager = remember(context) { FirebaseAuthManager(context, firebaseAuth) }
@@ -212,7 +294,7 @@ fun AuthGatedBillingRoot(
 
     LaunchedEffect(Unit) {
         if (firebaseAuth.currentUser == null) {
-            authManager.attemptAutoSignIn(context)
+            authManager.attemptAutoSignIn(activityContext)
         }
     }
 
@@ -234,6 +316,14 @@ fun AuthGatedBillingRoot(
                 initialUserName = signedInUser.displayName ?: "Jurgen Paul Westerveld",
                 isDarkTheme = isDarkTheme,
                 onToggleDarkTheme = onToggleDarkTheme,
+                appLanguage = appLanguage,
+                onSelectLanguage = onSelectLanguage,
+                spatialEnabled = spatialEnabled,
+                spatialIntensity = spatialIntensity,
+                spatialAmbientGrid = spatialAmbientGrid,
+                onToggleSpatialEnabled = onToggleSpatialEnabled,
+                onChangeSpatialIntensity = onChangeSpatialIntensity,
+                onToggleAmbientGrid = onToggleAmbientGrid,
                 onSignOut = {
                     coroutineScope.launch {
                         authManager.signOut()
@@ -254,12 +344,26 @@ fun MainBillingApp(
     initialUserName: String = "Jurgen Paul Westerveld",
     isDarkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
+    appLanguage: String = "system",
+    onSelectLanguage: (String) -> Unit = {},
+    spatialEnabled: Boolean = true,
+    spatialIntensity: Float = 0.7f,
+    spatialAmbientGrid: Boolean = true,
+    onToggleSpatialEnabled: (Boolean) -> Unit = {},
+    onChangeSpatialIntensity: (Float) -> Unit = {},
+    onToggleAmbientGrid: (Boolean) -> Unit = {},
     onSignOut: () -> Unit = {},
     viewModel: BillingViewModel = viewModel(),
     onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val activity = context as? FragmentActivity
+    val activity = remember(context) {
+        var ctx: android.content.Context? = context
+        while (ctx is android.content.ContextWrapper && ctx !is FragmentActivity) {
+            ctx = ctx.baseContext
+        }
+        ctx as? FragmentActivity
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val firestoreSyncManager = remember { FirestoreSyncManager(context) }
@@ -376,6 +480,7 @@ fun MainBillingApp(
     val activeStripePaymentSession by viewModel.activeStripePaymentSession.collectAsStateWithLifecycle()
 
     var showSecurityCenter by remember { mutableStateOf(false) }
+    var showSpatialStudio by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -524,6 +629,53 @@ fun MainBillingApp(
             onAegisExportAuditJson = {
                 aegisManager.exportAuditChainJson(currentUserId)
             },
+            onAegisExportAuditPdf = {
+                AegisAuditPdfExporter.exportAndShareAuditPdf(
+                    context = context,
+                    state = aegisState,
+                    operatorName = userName
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
+    if (showSpatialStudio) {
+        SpatialOverviewScreen(
+            metrics = metrics,
+            invoices = invoices,
+            clients = clients,
+            ownerAvailableBalance = payoutMetrics.availableBalance,
+            activeSecurityAlertsCount = securityPostureMetrics.activeThreatsCount,
+            spatialEnabled = spatialEnabled,
+            spatialIntensity = spatialIntensity,
+            spatialAmbientGrid = spatialAmbientGrid,
+            onToggleSpatialEnabled = { enabled ->
+                onToggleSpatialEnabled(enabled)
+                viewModel.setSpatialEnabledPreference(enabled)
+            },
+            onChangeSpatialIntensity = { value ->
+                onChangeSpatialIntensity(value)
+                viewModel.setSpatialIntensityPreference(value)
+            },
+            onToggleAmbientGrid = { enabled ->
+                onToggleAmbientGrid(enabled)
+                viewModel.setSpatialAmbientGridPreference(enabled)
+            },
+            onNavigateToInvoices = {
+                showSpatialStudio = false
+                currentDestination = NavigationDestination.INVOICES
+            },
+            onNavigateToClients = {
+                showSpatialStudio = false
+                currentDestination = NavigationDestination.CLIENTS
+            },
+            onNavigateToSecurityCenter = {
+                showSpatialStudio = false
+                showSecurityCenter = true
+            },
+            onBack = { showSpatialStudio = false },
             modifier = Modifier.fillMaxSize()
         )
         return
@@ -581,6 +733,18 @@ fun MainBillingApp(
                         }
                     },
                 actions = {
+                    // 3D-Spatial Studio Shortcut
+                    IconButton(
+                        onClick = { showSpatialStudio = true },
+                        modifier = Modifier.testTag("action_spatial_studio")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ViewInAr,
+                            contentDescription = stringResource(R.string.spatial_studio_title),
+                            tint = if (spatialEnabled) OceanBlue else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
                     // Security Operations & Threat Defense Shortcut
                     IconButton(
                         onClick = { showSecurityCenter = true },
@@ -821,7 +985,10 @@ fun MainBillingApp(
                         },
                         stripePublishableState = stripePublishableState,
                         onPayInvoiceWithStripe = { viewModel.startInvoiceStripePayment(it) },
-                        businessProfile = businessProfile
+                        businessProfile = businessProfile,
+                        payouts = payouts,
+                        onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) },
+                        onOpenSpatialStudio = { showSpatialStudio = true }
                     )
                 }
 
@@ -854,7 +1021,8 @@ fun MainBillingApp(
                         stripePublishableState = stripePublishableState,
                         onPayWithStripe = { viewModel.startInvoiceStripePayment(it) },
                         businessProfile = businessProfile,
-                        onSendOverdueReminder = triggerOverdueReminder
+                        onSendOverdueReminder = triggerOverdueReminder,
+                        onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) }
                     )
                 }
 
@@ -1082,12 +1250,23 @@ fun MainBillingApp(
                             onToggleDarkTheme(enabled)
                             viewModel.setDarkThemePreference(enabled)
                         },
+                        appLanguage = appLanguage,
+                        onSelectLanguage = { lang ->
+                            onSelectLanguage(lang)
+                            viewModel.setAppLanguagePreference(lang)
+                        },
                         onLogout = {
                             aegisManager.recordSessionSignOut(currentUserId)
                             onSignOut()
                         },
                         onNavigateToPayouts = { currentDestination = NavigationDestination.PAYOUTS },
                         onNavigateToSecurityCenter = { showSecurityCenter = true },
+                        spatialEnabled = spatialEnabled,
+                        onToggleSpatialEnabled = { enabled ->
+                            onToggleSpatialEnabled(enabled)
+                            viewModel.setSpatialEnabledPreference(enabled)
+                        },
+                        onOpenSpatialStudio = { showSpatialStudio = true },
                         pendingSecurityAlertsCount = activeSecurityAlerts,
                         onSyncToCloud = {
                             coroutineScope.launch {

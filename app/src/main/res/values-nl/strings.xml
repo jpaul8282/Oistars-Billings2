@@ -14,7 +14,84 @@
 
     <!-- Algemene acties -->
     <string name="action_close">Sluiten</string>
+    <string name="action_cancel">Annuleren</string>
+    <string name="action_delete">Verwijderen</string>
     <string name="action_vat_short">BTW</string>
+    <string name="action_export_pdf">PDF</string>
+    <string name="action_export_csv">CSV</string>
+    <string name="action_mark_paid">Betaald</string>
+    <string name="action_mark_fully_paid">Volledig betaald</string>
+    <string name="action_record_payment">Betaling boeken</string>
+    <string name="action_pay_stripe">Betaal Stripe</string>
+    <string name="action_new_invoice">Nieuwe factuur</string>
+    <string name="action_save_draft">Concept</string>
+    <string name="action_save_quote">Offerte</string>
+    <string name="action_issue_invoice">Factuur maken</string>
+    <string name="action_convert_to_invoice">Omzetten naar factuur</string>
+
+    <!-- Overzicht / Dashboard -->
+    <string name="dashboard_hero_eyebrow">OISTARS BILLINGS PLATFORM</string>
+    <string name="dashboard_hero_title">Financieel overzicht</string>
+    <string name="dashboard_collected_badge">%1$d%% geïnd</string>
+    <string name="dashboard_total_revenue">Totale gefactureerde omzet</string>
+    <string name="dashboard_quick_invoices">Facturen</string>
+    <string name="dashboard_quick_stores">Winkels (%1$d)</string>
+
+    <!-- Trendgrafieken -->
+    <string name="trends_rev_vs_exp_title">Omzet vs uitbetalingen</string>
+    <string name="trends_rev_vs_exp_subtitle">Laatste %1$d maanden omzet vs verwerkte uitbetalingen</string>
+    <string name="trends_legend_revenue">Omzet</string>
+    <string name="trends_legend_payouts">Uitbetalingen</string>
+    <string name="trends_net_label">Netto</string>
+    <string name="trends_vat_title">BTW-trend</string>
+    <string name="trends_vat_subtitle">Maandelijks geïnde BTW op definitieve facturen</string>
+    <string name="trends_vat_peak">Piek: %1$s</string>
+    <string name="trends_vat_period_total">Periode BTW</string>
+    <string name="trends_no_data">Voeg facturen of uitbetalingen toe voor maandelijkse trends.</string>
+
+    <!-- Facturen & Offertes -->
+    <string name="invoices_search_placeholder">Zoek op factuurnummer of klant...</string>
+    <string name="invoices_filter_all">Alle (%1$d)</string>
+    <string name="invoices_filter_pending">Openstaand (%1$d)</string>
+    <string name="invoices_filter_paid">Betaald (%1$d)</string>
+    <string name="invoices_filter_overdue">Vervallen (%1$d)</string>
+    <string name="invoices_filter_quotes">Offertes (%1$d)</string>
+    <string name="invoices_filter_draft">Concept (%1$d)</string>
+    <string name="invoices_empty_view">Geen facturen in dit overzicht</string>
+    <string name="invoices_empty_search">Geen facturen gevonden voor \'%1$s\'</string>
+    <string name="invoices_create_prompt">+ Nieuwe factuur</string>
+    <string name="invoice_details_title">Factuurdetails</string>
+    <string name="quote_details_title">Offertedetails</string>
+    <string name="invoice_due_left">Vervalt: %1$s (%2$s open)</string>
+    <string name="quote_valid_until">Geldig tot: %1$s</string>
+    <string name="quote_convert_hint">Klaar om te factureren? Zet deze offerte met één tik om naar een factuur.</string>
+    <string name="invoice_items_more">%1$s + %2$d meer</string>
+
+    <!-- Klanten -->
+    <string name="clients_search_placeholder">Zoek klanten of contactpersonen...</string>
+    <string name="clients_add_action">Klant toevoegen</string>
+
+    <!-- Instellingen & Taalkeuze -->
+    <string name="settings_preferences_title">Voorkeuren &amp; beveiliging</string>
+    <string name="settings_dark_theme_title">Donker thema</string>
+    <string name="settings_dark_theme_subtitle">Schakel donkere weergave in voor hoog contrast</string>
+    <string name="settings_language_title">Taal</string>
+    <string name="settings_language_subtitle">Kies de app-taal (English of Nederlands)</string>
+    <string name="settings_language_system">Systeem</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_nl">Nederlands</string>
+    <string name="settings_auto_receipts_title">Automatische bonnetjes</string>
+    <string name="settings_auto_receipts_subtitle">Genereer betalingsbewijzen bij het markeren als betaald</string>
+    <string name="settings_biometric_title">Biometrie / Passkey vereisen</string>
+    <string name="settings_biometric_subtitle">Vergrendel de app met BiometricPrompt voor gevoelige acties</string>
+    <string name="settings_security_center_title">Beveiligingscentrum &amp; dreigingen</string>
+    <string name="settings_security_center_alerts">Beveiligingscentrum (%1$d meldingen)</string>
+
+    <!-- Aegis Audit PDF -->
+    <string name="aegis_export_pdf">PDF-export</string>
+    <string name="aegis_export_pdf_title">Deel Aegis Merkle Audit-PDF</string>
+    <string name="aegis_export_pdf_success">Aegis auditlog PDF geëxporteerd</string>
+    <string name="aegis_export_pdf_error">Fout bij exporteren audit-PDF: %1$s</string>
 
     <!-- SEPA EPC QR-code -->
     <string name="sepa_qr_title">Scan om te betalen (SEPA QR)</string>
@@ -34,4 +111,37 @@
     <string name="overdue_reminder_sent">Herinneringsmelding voor achterstallige facturen verzonden.</string>
     <string name="overdue_reminder_none">Geen achterstallige onbetaalde facturen gevonden.</string>
     <string name="overdue_reminder_permission_denied">Meldingsmachtiging geweigerd. Schakel meldingen in via Android-instellingen.</string>
+
+    <!-- 3D-Ruimtelijk Systeem -->
+    <string name="spatial_studio_title">3D-Ruimtelijke Studio</string>
+    <string name="spatial_open_action">Open 3D-Ruimtelijke Studio</string>
+    <string name="settings_spatial_title">3D-Ruimtelijk Systeem</string>
+    <string name="settings_spatial_subtitle">Kantelreactieve 3D-kaarten, dieptelagen en perspectiefraster</string>
+    <string name="spatial_prism_eyebrow">RUIMTELIJK FINANCIEEL PRISMA</string>
+    <string name="spatial_prism_subtitle">Sleep om in 3D te draaien of kantel je toestel</string>
+    <string name="spatial_calibrate">3D-midden kalibreren</string>
+    <string name="spatial_orbit_auto">Auto-draai</string>
+    <string name="spatial_preset_iso">Isometrisch</string>
+    <string name="spatial_preset_reset">Reset</string>
+    <string name="spatial_sensor_rotation_vector">Rotatievector-gyro</string>
+    <string name="spatial_sensor_gravity">Zwaartekrachtsensor</string>
+    <string name="spatial_sensor_accelerometer">Versnellingsmeter</string>
+    <string name="spatial_sensor_touch">Aanraakrotatie</string>
+    <string name="spatial_face_revenue">Omzet</string>
+    <string name="spatial_face_outstanding">Openstaand</string>
+    <string name="spatial_face_vat">BTW</string>
+    <string name="spatial_face_payout">Uitbetaling</string>
+    <string name="spatial_face_clients">Klanten</string>
+    <string name="spatial_face_quotes">Offertes</string>
+    <string name="spatial_layers_title">Z-Stack Laaginspectie</string>
+    <string name="spatial_layers_subtitle">Spreid factuurlagen in diepte en tik om te openen</string>
+    <string name="spatial_layer_spread">Laagdiepte</string>
+    <string name="spatial_layer_revenue">Omzet &amp; trends</string>
+    <string name="spatial_layer_invoices">Facturen &amp; offertes</string>
+    <string name="spatial_layer_clients">Klanten &amp; winkels</string>
+    <string name="spatial_layer_security">Aegis-beveiliging</string>
+    <string name="spatial_controls_title">Ruimtelijke engine</string>
+    <string name="spatial_intensity_label">Diepte-intensiteit</string>
+    <string name="spatial_grid_title">Perspectiefraster</string>
+    <string name="spatial_grid_subtitle">Subtiele horizonlijnen op de achtergrond</string>
 </resources>

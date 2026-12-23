@@ -69,6 +69,13 @@ fun LoginScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activityContext = remember(context) {
+        var ctx: android.content.Context? = context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+            ctx = ctx.baseContext
+        }
+        ctx ?: context
+    }
     val coroutineScope = rememberCoroutineScope()
     val authManager = remember(context) { FirebaseAuthManager(context) }
     val aegisReadiness = remember { AegisIdentityManager.probeDeviceSecurityReadiness() }
@@ -235,7 +242,7 @@ fun LoginScreen(
                             coroutineScope.launch {
                                 isLoading = true
                                 errorMessage = null
-                                val result = authManager.signInWithGoogle(context)
+                                val result = authManager.signInWithGoogle(activityContext)
                                 result.onSuccess { user ->
                                     isLoading = false
                                     onLoginSuccess(
@@ -245,7 +252,12 @@ fun LoginScreen(
                                 }.onFailure { e ->
                                     isLoading = false
                                     if (e !is GetCredentialCancellationException) {
-                                        errorMessage = "Google Sign-In: ${e.localizedMessage ?: "Could not authenticate"}"
+                                        val rawMsg = e.localizedMessage ?: "Could not authenticate"
+                                        errorMessage = if (rawMsg.contains("28444") || rawMsg.contains("Developer console", ignoreCase = true)) {
+                                            "Google Sign-In (28444): Register the app's SHA-1 fingerprint under package 'com.oistars.billings' in Firebase Console (oistars-billings2), then download the updated google-services.json and rebuild."
+                                        } else {
+                                            "Google Sign-In: $rawMsg"
+                                        }
                                     }
                                 }
                             }

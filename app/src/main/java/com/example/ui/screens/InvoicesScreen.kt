@@ -61,6 +61,7 @@ import com.example.data.service.StripePublishableConfigState
 import androidx.compose.ui.res.stringResource
 import com.example.ui.components.ExportPdfDialog
 import com.example.ui.components.Formatters
+import com.example.ui.components.InvoiceListItemCard
 import com.example.ui.components.SearchBar
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VatSummaryDialog
@@ -96,7 +97,8 @@ fun InvoicesScreen(
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
     onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
     businessProfile: BusinessProfile = BusinessProfile(),
-    onSendOverdueReminder: (() -> Unit)? = null
+    onSendOverdueReminder: (() -> Unit)? = null,
+    onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -104,11 +106,12 @@ fun InvoicesScreen(
     var selectedInvoiceForDetail by remember { mutableStateOf<InvoiceEntity?>(null) }
 
     val filterOptions = listOf(
-        "ALL" to "All (${invoices.size})",
-        "PENDING" to "Pending (${invoices.count { it.invoiceStatus == InvoiceStatus.PENDING }})",
-        "PAID" to "Paid (${invoices.count { it.invoiceStatus == InvoiceStatus.PAID }})",
-        "OVERDUE" to "Overdue (${invoices.count { it.invoiceStatus == InvoiceStatus.OVERDUE }})",
-        "DRAFT" to "Draft (${invoices.count { it.invoiceStatus == InvoiceStatus.DRAFT }})"
+        "ALL" to stringResource(R.string.invoices_filter_all, invoices.size),
+        "PENDING" to stringResource(R.string.invoices_filter_pending, invoices.count { it.invoiceStatus == InvoiceStatus.PENDING }),
+        "PAID" to stringResource(R.string.invoices_filter_paid, invoices.count { it.invoiceStatus == InvoiceStatus.PAID }),
+        "OVERDUE" to stringResource(R.string.invoices_filter_overdue, invoices.count { it.invoiceStatus == InvoiceStatus.OVERDUE }),
+        "QUOTE" to stringResource(R.string.invoices_filter_quotes, invoices.count { it.invoiceStatus == InvoiceStatus.QUOTE }),
+        "DRAFT" to stringResource(R.string.invoices_filter_draft, invoices.count { it.invoiceStatus == InvoiceStatus.DRAFT })
     )
 
     val filteredInvoices = invoices.filter { invoice ->
@@ -117,6 +120,7 @@ fun InvoicesScreen(
             "PENDING" -> invoice.invoiceStatus == InvoiceStatus.PENDING
             "PAID" -> invoice.invoiceStatus == InvoiceStatus.PAID
             "OVERDUE" -> invoice.invoiceStatus == InvoiceStatus.OVERDUE
+            "QUOTE" -> invoice.invoiceStatus == InvoiceStatus.QUOTE
             "DRAFT" -> invoice.invoiceStatus == InvoiceStatus.DRAFT
             else -> true
         }
@@ -145,7 +149,7 @@ fun InvoicesScreen(
                     SearchBar(
                         query = searchQuery,
                         onQueryChange = onSearchChange,
-                        placeholder = "Search by invoice # or client name..."
+                        placeholder = stringResource(R.string.invoices_search_placeholder)
                     )
                 }
                 OutlinedButton(
@@ -235,12 +239,16 @@ fun InvoicesScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                         )
                         Text(
-                            text = if (searchQuery.isNotBlank()) "No invoices found for '$searchQuery'" else "No invoices in this view",
+                            text = if (searchQuery.isNotBlank()) {
+                                stringResource(R.string.invoices_empty_search, searchQuery)
+                            } else {
+                                stringResource(R.string.invoices_empty_view)
+                            },
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         TextButton(onClick = { showCreateSheet = true }) {
-                            Text("+ Create Invoice")
+                            Text(stringResource(R.string.invoices_create_prompt))
                         }
                     }
                 }
@@ -256,6 +264,7 @@ fun InvoicesScreen(
                             onClick = { selectedInvoiceForDetail = invoice },
                             onMarkAsPaid = { onMarkAsPaid(invoice) },
                             onPayWithStripe = onPayWithStripe?.let { payHandler -> { payHandler(invoice) } },
+                            onConvertQuoteToInvoice = onConvertQuoteToInvoice?.let { handler -> { handler(invoice) } },
                             businessProfile = businessProfile
                         )
                     }
@@ -277,9 +286,9 @@ fun InvoicesScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Create Invoice")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_new_invoice))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("New Invoice", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_new_invoice), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -317,7 +326,13 @@ fun InvoicesScreen(
                     selectedInvoiceForDetail = null
                 }
             },
-            businessProfile = businessProfile
+            businessProfile = businessProfile,
+            onConvertQuoteToInvoice = onConvertQuoteToInvoice?.let { handler ->
+                { quote ->
+                    handler(quote)
+                    selectedInvoiceForDetail = null
+                }
+            }
         )
     }
 
@@ -326,175 +341,6 @@ fun InvoicesScreen(
             invoices = invoices,
             businessProfile = businessProfile,
             onDismissRequest = { showVatDialog = false }
-        )
-    }
-}
-
-@Composable
-fun InvoiceListItemCard(
-    invoice: InvoiceEntity,
-    onClick: () -> Unit,
-    onMarkAsPaid: () -> Unit,
-    onSelectClient: ((String) -> Unit)? = null,
-    onPayWithStripe: (() -> Unit)? = null,
-    businessProfile: BusinessProfile = BusinessProfile(),
-    modifier: Modifier = Modifier
-) {
-    var showExportPdf by remember { mutableStateOf(false) }
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .testTag("invoice_card_${invoice.id}"),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header Row: Invoice ID & Status
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = invoice.id,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "• ${Formatters.formatShortDate(invoice.issueDate)}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                StatusBadge(status = invoice.invoiceStatus)
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Client Name & Item Summary
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = if (onSelectClient != null) {
-                    Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onSelectClient(invoice.clientId) }
-                } else Modifier
-            ) {
-                Text(
-                    text = invoice.clientName,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = if (onSelectClient != null) OceanBlue else MaterialTheme.colorScheme.onSurface
-                )
-                if (onSelectClient != null) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Default.Business,
-                        contentDescription = "View Store",
-                        tint = OceanBlue.copy(alpha = 0.7f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-
-            val firstItem = invoice.items.firstOrNull()?.description
-            if (!firstItem.isNullOrBlank()) {
-                Text(
-                    text = if (invoice.items.size > 1) "$firstItem + ${invoice.items.size - 1} more" else firstItem,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Footer Row: Total Amount & Balance / Quick action
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = Formatters.formatCurrency(invoice.totalAmount, invoice.currency),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (invoice.balanceDue > 0 && invoice.invoiceStatus != InvoiceStatus.DRAFT) {
-                        Text(
-                            text = "Due: ${Formatters.formatShortDate(invoice.dueDate)} (${Formatters.formatCurrency(invoice.balanceDue, invoice.currency)} left)",
-                            fontSize = 11.sp,
-                            color = if (invoice.invoiceStatus == InvoiceStatus.OVERDUE) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (invoice.invoiceStatus == InvoiceStatus.OVERDUE) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = { showExportPdf = true },
-                        modifier = Modifier.testTag("invoice_card_pdf_btn_${invoice.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Description,
-                            contentDescription = "Export PDF",
-                            tint = OceanBlue,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    if (invoice.invoiceStatus == InvoiceStatus.PENDING || invoice.invoiceStatus == InvoiceStatus.OVERDUE) {
-                        if (onPayWithStripe != null) {
-                            TextButton(
-                                onClick = onPayWithStripe,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.testTag("invoice_card_stripe_pay_${invoice.id}")
-                            ) {
-                                Icon(Icons.Default.CreditCard, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pay Stripe", fontSize = 12.sp, color = OceanBlue, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        TextButton(
-                            onClick = onMarkAsPaid,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusPaid, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Mark Paid", fontSize = 12.sp, color = StatusPaid)
-                        }
-                    }
-
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForwardIos,
-                        contentDescription = "View Details",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    if (showExportPdf) {
-        ExportPdfDialog(
-            invoice = invoice,
-            onDismissRequest = { showExportPdf = false },
-            businessProfile = businessProfile
         )
     }
 }

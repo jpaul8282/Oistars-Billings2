@@ -49,7 +49,14 @@ class BusinessProfileStore(context: Context) {
                 ?.coerceIn(0.0, 100.0) ?: BusinessProfile.DEFAULT_VAT_RATE,
             autoEmailReceipts = prefs.getBoolean(KEY_AUTO_EMAIL_RECEIPTS, true),
             biometricLock = prefs.getBoolean(KEY_BIOMETRIC_LOCK, false),
-            isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, false)
+            isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, false),
+            appLanguage = prefs.getString(KEY_APP_LANGUAGE, BusinessProfile.DEFAULT_APP_LANGUAGE)
+                ?.takeIf { it in BusinessProfile.SUPPORTED_LANGUAGES }
+                ?: BusinessProfile.DEFAULT_APP_LANGUAGE,
+            spatialEnabled = prefs.getBoolean(KEY_SPATIAL_ENABLED, true),
+            spatialIntensity = prefs.getFloat(KEY_SPATIAL_INTENSITY, BusinessProfile.DEFAULT_SPATIAL_INTENSITY)
+                .coerceIn(0.2f, 1.0f),
+            spatialAmbientGrid = prefs.getBoolean(KEY_SPATIAL_AMBIENT_GRID, true)
         )
     }
 
@@ -90,6 +97,10 @@ class BusinessProfileStore(context: Context) {
             .putBoolean(KEY_AUTO_EMAIL_RECEIPTS, sanitized.autoEmailReceipts)
             .putBoolean(KEY_BIOMETRIC_LOCK, sanitized.biometricLock)
             .putBoolean(KEY_DARK_THEME, sanitized.isDarkTheme)
+            .putString(KEY_APP_LANGUAGE, sanitized.appLanguage.takeIf { it in BusinessProfile.SUPPORTED_LANGUAGES } ?: BusinessProfile.DEFAULT_APP_LANGUAGE)
+            .putBoolean(KEY_SPATIAL_ENABLED, sanitized.spatialEnabled)
+            .putFloat(KEY_SPATIAL_INTENSITY, sanitized.spatialIntensity.coerceIn(0.2f, 1.0f))
+            .putBoolean(KEY_SPATIAL_AMBIENT_GRID, sanitized.spatialAmbientGrid)
             .apply()
 
         return sanitized
@@ -105,6 +116,24 @@ class BusinessProfileStore(context: Context) {
 
     fun setAutoEmailReceipts(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_EMAIL_RECEIPTS, enabled).apply()
+    }
+
+    fun setAppLanguage(languageCode: String) {
+        val safeCode = languageCode.takeIf { it in BusinessProfile.SUPPORTED_LANGUAGES }
+            ?: BusinessProfile.DEFAULT_APP_LANGUAGE
+        prefs.edit().putString(KEY_APP_LANGUAGE, safeCode).apply()
+    }
+
+    fun setSpatialEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SPATIAL_ENABLED, enabled).apply()
+    }
+
+    fun setSpatialIntensity(intensity: Float) {
+        prefs.edit().putFloat(KEY_SPATIAL_INTENSITY, intensity.coerceIn(0.2f, 1.0f)).apply()
+    }
+
+    fun setSpatialAmbientGrid(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SPATIAL_AMBIENT_GRID, enabled).apply()
     }
 
     companion object {
@@ -125,5 +154,9 @@ class BusinessProfileStore(context: Context) {
         private const val KEY_AUTO_EMAIL_RECEIPTS = "auto_email_receipts"
         private const val KEY_BIOMETRIC_LOCK = "biometric_lock"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_APP_LANGUAGE = "app_language"
+        private const val KEY_SPATIAL_ENABLED = "spatial_enabled"
+        private const val KEY_SPATIAL_INTENSITY = "spatial_intensity"
+        private const val KEY_SPATIAL_AMBIENT_GRID = "spatial_ambient_grid"
     }
 }

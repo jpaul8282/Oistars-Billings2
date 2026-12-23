@@ -78,7 +78,9 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.graphics.luminance
 import com.example.ui.components.Formatters
+import androidx.compose.ui.res.stringResource
 import com.example.ui.components.SearchBar
+import com.oistars.billings.R
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
@@ -256,7 +258,7 @@ fun ClientsScreen(
                         SearchBar(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
-                            placeholder = "Filter by name or company ID (e.g. CLI-, NL)..."
+                            placeholder = stringResource(R.string.clients_search_placeholder)
                         )
                     }
                 }

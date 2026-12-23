@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,7 +93,8 @@ fun InvoiceDetailSheet(
     onDelete: (InvoiceEntity) -> Unit,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
     onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
-    businessProfile: BusinessProfile = BusinessProfile()
+    businessProfile: BusinessProfile = BusinessProfile(),
+    onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showPaymentDialog by remember { mutableStateOf(false) }
@@ -130,7 +132,11 @@ fun InvoiceDetailSheet(
             ) {
                 Column {
                     Text(
-                        text = "Invoice Details",
+                        text = if (invoice.invoiceStatus == InvoiceStatus.QUOTE) {
+                            stringResource(R.string.quote_details_title)
+                        } else {
+                            stringResource(R.string.invoice_details_title)
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -398,7 +404,7 @@ fun InvoiceDetailSheet(
                 sepaPayload?.let { runCatching { SepaQrCodeGenerator.encodeQrMatrix(it, marginModules = 1) }.getOrNull() }
             }
 
-            if (sepaPayload != null && sepaMatrix != null) {
+            if (invoice.invoiceStatus != InvoiceStatus.QUOTE && sepaPayload != null && sepaMatrix != null) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -500,7 +506,41 @@ fun InvoiceDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (invoice.balanceDue > 0.0) {
+                if (invoice.invoiceStatus == InvoiceStatus.QUOTE && onConvertQuoteToInvoice != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = OceanBlue.copy(alpha = 0.08f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.quote_convert_hint),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Button(
+                                onClick = { onConvertQuoteToInvoice(invoice) },
+                                colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("detail_convert_quote_btn")
+                            ) {
+                                Icon(Icons.Default.Transform, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.action_convert_to_invoice),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                } else if (invoice.invoiceStatus != InvoiceStatus.QUOTE && invoice.balanceDue > 0.0) {
                     if (onPayWithStripe != null) {
                         Button(
                             onClick = { onPayWithStripe(invoice) },
@@ -533,7 +573,7 @@ fun InvoiceDetailSheet(
                         ) {
                             Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Record Payment")
+                            Text(stringResource(R.string.action_record_payment))
                         }
 
                         OutlinedButton(
@@ -544,7 +584,7 @@ fun InvoiceDetailSheet(
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Mark Fully Paid")
+                            Text(stringResource(R.string.action_mark_fully_paid))
                         }
                     }
                 }

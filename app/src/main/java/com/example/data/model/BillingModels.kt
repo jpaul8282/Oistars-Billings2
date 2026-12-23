@@ -7,7 +7,8 @@ enum class InvoiceStatus(val label: String) {
     PAID("Paid"),
     PENDING("Pending"),
     OVERDUE("Overdue"),
-    DRAFT("Draft");
+    DRAFT("Draft"),
+    QUOTE("Quote");
 
     companion object {
         fun fromString(value: String): InvoiceStatus {

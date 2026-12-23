@@ -115,7 +115,8 @@ fun SecurityOperationsScreen(
     onAegisGenerateProof: (String, String) -> Unit = { _, _ -> },
     onAegisVerifyMerkle: () -> Unit = {},
     onAegisSyncCloud: () -> Unit = {},
-    onAegisExportAuditJson: () -> String? = { null }
+    onAegisExportAuditJson: () -> String? = { null },
+    onAegisExportAuditPdf: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -280,7 +281,8 @@ fun SecurityOperationsScreen(
                                 onGenerateProof = onAegisGenerateProof,
                                 onVerifyMerkleChain = onAegisVerifyMerkle,
                                 onSyncMerkleCloud = onAegisSyncCloud,
-                                onExportAuditJson = onAegisExportAuditJson
+                                onExportAuditJson = onAegisExportAuditJson,
+                                onExportAuditPdf = onAegisExportAuditPdf
                             )
                         }
                     }

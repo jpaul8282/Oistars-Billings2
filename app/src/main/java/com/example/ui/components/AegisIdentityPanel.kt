@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +69,7 @@ import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusOverdueDark
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPaidDark
+import com.oistars.billings.R
 
 @Composable
 fun AegisIdentityPanel(
@@ -78,7 +81,8 @@ fun AegisIdentityPanel(
     onVerifyMerkleChain: () -> Unit,
     modifier: Modifier = Modifier,
     onSyncMerkleCloud: () -> Unit = {},
-    onExportAuditJson: () -> String? = { null }
+    onExportAuditJson: () -> String? = { null },
+    onExportAuditPdf: () -> Unit = {}
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val successColor = if (isDark) StatusPaidDark else StatusPaid
@@ -608,6 +612,25 @@ fun AegisIdentityPanel(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (copiedAuditJson) "Copied JSON" else "Copy JSON", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+
+                Button(
+                    onClick = onExportAuditPdf,
+                    colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("aegis_export_pdf_btn")
+                ) {
+                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.aegis_export_pdf),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                 }
 
                 OutlinedTextField(

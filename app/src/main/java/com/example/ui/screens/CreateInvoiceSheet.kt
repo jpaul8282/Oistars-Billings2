@@ -52,10 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oistars.billings.R
 import com.example.data.local.ClientEntity
 import com.example.data.model.InvoiceItem
 import com.example.data.model.InvoiceStatus
@@ -504,32 +506,72 @@ fun CreateInvoiceSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Create Buttons
-            Row(
+            // Create Buttons: Draft, Quote, and Issue Invoice
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        val cName = if (isNewClientMode) customClientName.ifBlank { "New Client Store" } else selectedClient?.name ?: "Client Store"
-                        val cEmail = if (isNewClientMode) customClientEmail else selectedClient?.email ?: ""
-                        val cId = if (isNewClientMode) "CLI-${System.currentTimeMillis() % 10000}" else selectedClientId
-
-                        onSaveInvoice(
-                            cId,
-                            cName,
-                            cEmail,
-                            lineItems.filter { it.description.isNotBlank() },
-                            paymentTerms,
-                            notesText,
-                            InvoiceStatus.DRAFT.name,
-                            selectedCurrency
-                        )
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Save Draft")
+                    OutlinedButton(
+                        onClick = {
+                            val cName = if (isNewClientMode) customClientName.ifBlank { "New Client Store" } else selectedClient?.name ?: "Client Store"
+                            val cEmail = if (isNewClientMode) customClientEmail else selectedClient?.email ?: ""
+                            val cId = if (isNewClientMode) "CLI-${System.currentTimeMillis() % 10000}" else selectedClientId
+
+                            onSaveInvoice(
+                                cId,
+                                cName,
+                                cEmail,
+                                lineItems.filter { it.description.isNotBlank() },
+                                paymentTerms,
+                                notesText,
+                                InvoiceStatus.DRAFT.name,
+                                selectedCurrency
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("create_draft_submit_btn")
+                    ) {
+                        Text(stringResource(R.string.action_save_draft), maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cName = if (isNewClientMode) customClientName.ifBlank { "New Client Store" } else selectedClient?.name ?: "Client Store"
+                            val cEmail = if (isNewClientMode) customClientEmail else selectedClient?.email ?: ""
+                            val cId = if (isNewClientMode) "CLI-${System.currentTimeMillis() % 10000}" else selectedClientId
+
+                            val validItems = if (lineItems.none { it.description.isNotBlank() }) {
+                                listOf(InvoiceItem(description = "E-Commerce Billing Proposal", quantity = 1.0, unitPrice = 500.0, taxRate = 21.0))
+                            } else {
+                                lineItems.filter { it.description.isNotBlank() }
+                            }
+
+                            onSaveInvoice(
+                                cId,
+                                cName,
+                                cEmail,
+                                validItems,
+                                paymentTerms,
+                                notesText,
+                                InvoiceStatus.QUOTE.name,
+                                selectedCurrency
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("create_quote_submit_btn")
+                    ) {
+                        Text(stringResource(R.string.action_save_quote), color = OceanBlue, maxLines = 1)
+                    }
                 }
 
                 Button(
@@ -558,10 +600,11 @@ fun CreateInvoiceSheet(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("create_invoice_submit_btn")
                 ) {
-                    Text("Issue Invoice", color = Color.White)
+                    Text(stringResource(R.string.action_issue_invoice), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }

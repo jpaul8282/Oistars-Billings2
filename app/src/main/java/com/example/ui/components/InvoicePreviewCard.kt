@@ -131,6 +131,7 @@ fun InvoicePreviewCard(
             InvoiceStatus.PENDING -> StatusPendingDark to StatusPendingDark.copy(alpha = 0.20f)
             InvoiceStatus.OVERDUE -> StatusOverdueDark to StatusOverdueDark.copy(alpha = 0.20f)
             InvoiceStatus.DRAFT -> StatusDraftDark to StatusDraftDark.copy(alpha = 0.18f)
+            InvoiceStatus.QUOTE -> Color(0xFF93C5FD) to OceanBlue.copy(alpha = 0.22f)
         }
     } else {
         when (invoice.invoiceStatus) {
@@ -138,6 +139,7 @@ fun InvoicePreviewCard(
             InvoiceStatus.PENDING -> StatusPending to StatusPendingBg
             InvoiceStatus.OVERDUE -> StatusOverdue to StatusOverdueBg
             InvoiceStatus.DRAFT -> StatusDraft to StatusDraftBg
+            InvoiceStatus.QUOTE -> OceanBlue to OceanBlue.copy(alpha = 0.12f)
         }
     }
 

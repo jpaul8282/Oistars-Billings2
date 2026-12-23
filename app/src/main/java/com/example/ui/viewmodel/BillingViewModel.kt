@@ -63,11 +63,13 @@ data class FinancialMetrics(
     val totalOutstanding: Double = 0.0,
     val totalOverdue: Double = 0.0,
     val totalDrafts: Double = 0.0,
+    val totalQuotes: Double = 0.0,
     val totalInvoicesCount: Int = 0,
     val paidInvoicesCount: Int = 0,
     val pendingInvoicesCount: Int = 0,
     val overdueInvoicesCount: Int = 0,
     val draftInvoicesCount: Int = 0,
+    val quotesCount: Int = 0,
     val monthlyRecurringRevenue: Double = 0.0,
     val activeSubscriptionsCount: Int = 0,
     val collectionRatePercent: Int = 0
@@ -154,6 +156,29 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     fun setAutoEmailReceiptsPreference(enabled: Boolean) {
         businessProfileStore.setAutoEmailReceipts(enabled)
         _businessProfile.value = _businessProfile.value.copy(autoEmailReceipts = enabled)
+    }
+
+    fun setAppLanguagePreference(languageCode: String) {
+        val safeCode = languageCode.takeIf { it in BusinessProfile.SUPPORTED_LANGUAGES }
+            ?: BusinessProfile.DEFAULT_APP_LANGUAGE
+        businessProfileStore.setAppLanguage(safeCode)
+        _businessProfile.value = _businessProfile.value.copy(appLanguage = safeCode)
+    }
+
+    fun setSpatialEnabledPreference(enabled: Boolean) {
+        businessProfileStore.setSpatialEnabled(enabled)
+        _businessProfile.value = _businessProfile.value.copy(spatialEnabled = enabled)
+    }
+
+    fun setSpatialIntensityPreference(intensity: Float) {
+        val safe = intensity.coerceIn(0.2f, 1.0f)
+        businessProfileStore.setSpatialIntensity(safe)
+        _businessProfile.value = _businessProfile.value.copy(spatialIntensity = safe)
+    }
+
+    fun setSpatialAmbientGridPreference(enabled: Boolean) {
+        businessProfileStore.setSpatialAmbientGrid(enabled)
+        _businessProfile.value = _businessProfile.value.copy(spatialAmbientGrid = enabled)
     }
 
     private fun authenticatedUidOrNull(): String? =
@@ -440,6 +465,8 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         var pendingCount = 0
         var overdueCount = 0
         var draftCount = 0
+        var quotesCount = 0
+        var quotesTotal = 0.0
 
         for (inv in invoices) {
             val status = inv.invoiceStatus
@@ -466,6 +493,10 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                     drafts += inv.totalAmount
                     draftCount++
                 }
+                InvoiceStatus.QUOTE -> {
+                    quotesTotal += inv.totalAmount
+                    quotesCount++
+                }
             }
         }
 
@@ -486,11 +517,13 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             totalOutstanding = outstanding,
             totalOverdue = overdue,
             totalDrafts = drafts,
-            totalInvoicesCount = invoices.size,
+            totalQuotes = quotesTotal,
+            totalInvoicesCount = invoices.count { it.invoiceStatus != InvoiceStatus.QUOTE },
             paidInvoicesCount = paidCount,
             pendingInvoicesCount = pendingCount,
             overdueInvoicesCount = overdueCount,
             draftInvoicesCount = draftCount,
+            quotesCount = quotesCount,
             monthlyRecurringRevenue = mrr,
             activeSubscriptionsCount = activeSubs.size,
             collectionRatePercent = rate
@@ -583,6 +616,22 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         )
                     )
                 }
+                InvoiceStatus.QUOTE -> {
+                    activities.add(
+                        ClientActivityItem(
+                            id = "act-quote-${invoice.id}",
+                            clientId = invoice.clientId,
+                            clientName = clientName,
+                            invoiceId = invoice.id,
+                            type = ClientActivityType.INVOICE_DRAFT,
+                            title = "Quote Prepared",
+                            description = "Quote #${invoice.id} ready to convert to invoice",
+                            timestamp = invoice.issueDate,
+                            amount = invoice.totalAmount,
+                            currency = invoice.currency
+                        )
+                    )
+                }
                 InvoiceStatus.PAID -> {
                     // Also include invoice creation timestamp if no direct payment timestamp exists
                     if (payments.none { it.invoiceId == invoice.id }) {
@@ -641,7 +690,8 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             val taxTotal = items.sumOf { it.taxAmount }
             val totalAmount = items.sumOf { it.totalAmount }
 
-            val invId = id?.ifBlank { null } ?: "INV-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
+            val prefix = if (status.equals(InvoiceStatus.QUOTE.name, ignoreCase = true)) "QTE" else "INV"
+            val invId = id?.ifBlank { null } ?: "$prefix-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
 
             val invoice = InvoiceEntity(
                 id = invId,
@@ -665,7 +715,42 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             )
 
             repository.saveInvoice(invoice)
-            _userFeedbackMessage.value = "Invoice $invId created successfully"
+            _userFeedbackMessage.value = if (prefix == "QTE") {
+                "Quote $invId saved"
+            } else {
+                "Invoice $invId created successfully"
+            }
+        }
+    }
+
+    /**
+     * One-tap promotion of a QUOTE record into a finalized PENDING invoice.
+     * Creates a fresh INV-XXXXX document, preserves all line items/client/pricing,
+     * removes the superseded quote, and switches the due date to today + default terms.
+     */
+    fun convertQuoteToInvoice(quote: InvoiceEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val termsDays = _businessProfile.value.defaultTermsDays.coerceIn(1, 365)
+            val newInvoiceId = "INV-${(now % 100000).toString().padStart(5, '0')}"
+            val converted = quote.copy(
+                id = newInvoiceId,
+                status = InvoiceStatus.PENDING.name,
+                issueDate = now,
+                dueDate = now + (termsDays.toLong() * 24L * 60L * 60L * 1000L),
+                amountPaid = 0.0,
+                paidAt = null,
+                notes = if (quote.notes.isBlank()) {
+                    "Converted from Quote #${quote.id}"
+                } else {
+                    "${quote.notes}\nConverted from Quote #${quote.id}"
+                },
+                createdAt = now
+            )
+            repository.saveInvoice(converted)
+            repository.deleteInvoice(quote)
+            _invoiceStatusFilter.value = "PENDING"
+            _userFeedbackMessage.value = "Quote #${quote.id} converted to Invoice #$newInvoiceId"
         }
     }
 

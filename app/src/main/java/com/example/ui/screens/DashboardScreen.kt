@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,22 +73,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
+import com.example.data.local.PayoutEntity
 import com.example.data.local.SubscriptionEntity
 import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceItem
 import com.example.data.model.Order
 import com.example.data.service.StripePublishableConfigState
+import com.example.ui.components.DashboardClientCard
+import com.example.ui.components.FinancialTrendCharts
 import com.example.ui.components.Formatters
+import com.example.ui.components.InvoiceListItemCard
 import com.example.ui.components.MetricStatCard
 import com.example.ui.components.RevenueChart
 import com.example.ui.components.QuickCreateInvoiceDialog
 import com.example.ui.screens.ClientDetailModal
+import com.example.ui.spatial.SpatialBackdropMesh
+import com.example.ui.spatial.spatialDepthLayer
+import com.example.ui.spatial.spatialTilt3D
+import com.oistars.billings.R
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
@@ -132,7 +143,10 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
     onPayInvoiceWithStripe: ((InvoiceEntity) -> Unit)? = null,
-    businessProfile: BusinessProfile = BusinessProfile()
+    businessProfile: BusinessProfile = BusinessProfile(),
+    payouts: List<PayoutEntity> = emptyList(),
+    onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null,
+    onOpenSpatialStudio: (() -> Unit)? = null
 ) {
     var showQuickCreateDialog by remember { mutableStateOf(false) }
     var showCreateInvoiceSheet by remember { mutableStateOf(false) }
@@ -143,7 +157,8 @@ fun DashboardScreen(
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    SpatialBackdropMesh(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 600.dp
 
         Column(
@@ -155,9 +170,10 @@ fun DashboardScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             val heroCard: @Composable (Modifier) -> Unit = { cardModifier ->
-            // Platform Hero Banner with Primary Financial Metrics
+            // Platform Hero Banner with Primary Financial Metrics & 3D-Spatial tilt
             Card(
                 modifier = cardModifier
+                    .spatialTilt3D(maxTiltDegrees = 6.5f, parallaxDp = 5.dp, elevationDp = 12.dp)
                     .testTag("dashboard_hero_card"),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
@@ -178,7 +194,7 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text(
-                                text = "OISTARS BILLINGS PLATFORM",
+                                text = stringResource(R.string.dashboard_hero_eyebrow),
                                 color = Color(0xFFFF8F47),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
@@ -186,7 +202,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Financial Overview",
+                                text = stringResource(R.string.dashboard_hero_title),
                                 color = Color.White,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
@@ -209,7 +225,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${metrics.collectionRatePercent}% Collected",
+                                    text = stringResource(R.string.dashboard_collected_badge, metrics.collectionRatePercent),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -225,9 +241,9 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        Column {
+                        Column(modifier = Modifier.spatialDepthLayer(depthDp = 4.dp)) {
                             Text(
-                                text = "Total Invoiced Revenue",
+                                text = stringResource(R.string.dashboard_total_revenue),
                                 color = Color.White.copy(alpha = 0.8f),
                                 fontSize = 13.sp
                             )
@@ -238,6 +254,37 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.testTag("dashboard_total_revenue_text")
                             )
+                            if (onOpenSpatialStudio != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onOpenSpatialStudio() }
+                                        .testTag("dashboard_open_spatial_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ViewInAr,
+                                            contentDescription = stringResource(R.string.spatial_studio_title),
+                                            tint = Color(0xFFFF8F47),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "3D-Spatial Studio",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Button(
@@ -251,7 +298,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New Invoice", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.action_new_invoice), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -262,6 +309,7 @@ fun DashboardScreen(
             // Owner Payouts & Settlement Section (Bankwire & Wero)
             Card(
                 modifier = cardModifier
+                    .spatialTilt3D(maxTiltDegrees = 4.5f, parallaxDp = 3.dp, elevationDp = 6.dp)
                     .testTag("dashboard_owner_payout_card"),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
@@ -713,6 +761,17 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Revenue vs Payouts/Expenses & Monthly VAT Trend Charts
+            FinancialTrendCharts(
+                invoices = recentInvoices,
+                orders = orders,
+                payouts = payouts,
+                currency = businessProfile.currency,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Spacer(modifier = Modifier.height(18.dp))
 
             // Quick Navigation Buttons
@@ -727,7 +786,7 @@ fun DashboardScreen(
                 ) {
                     Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Invoices", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_quick_invoices), fontSize = 12.sp)
                 }
 
                 FilledTonalButton(
@@ -737,7 +796,7 @@ fun DashboardScreen(
                 ) {
                     Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Stores (${clients.size})", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_quick_stores, clients.size), fontSize = 12.sp)
                 }
 
                 FilledTonalButton(
@@ -963,6 +1022,7 @@ fun DashboardScreen(
                             val cl = clients.find { it.id == clientId || it.name.equals(invoice.clientName, ignoreCase = true) }
                             cl?.let { selectedClientForDetail = it }
                         },
+                        onConvertQuoteToInvoice = onConvertQuoteToInvoice?.let { handler -> { handler(invoice) } },
                         businessProfile = businessProfile
                     )
                 }
@@ -997,6 +1057,7 @@ fun DashboardScreen(
                 .padding(end = 16.dp, bottom = 16.dp)
                 .testTag("dashboard_create_invoice_fab")
         )
+    }
     }
 
     // Quick Create Invoice Dialog
@@ -1055,7 +1116,13 @@ fun DashboardScreen(
                     selectedInvoiceForDetail = null
                 }
             },
-            businessProfile = businessProfile
+            businessProfile = businessProfile,
+            onConvertQuoteToInvoice = onConvertQuoteToInvoice?.let { handler ->
+                { quote ->
+                    handler(quote)
+                    selectedInvoiceForDetail = null
+                }
+            }
         )
     }
 
@@ -1081,221 +1148,5 @@ fun DashboardScreen(
                 onGenerateFromSubscription(sub)
             }
         )
-    }
-}
-
-/**
- * Rich Card component displayed in the Client Stores carousel on the Dashboard.
- * Tapping triggers the ClientDetailModal.
- */
-@Composable
-private fun DashboardClientCard(
-    client: ClientEntity,
-    invoices: List<InvoiceEntity>,
-    subscriptions: List<SubscriptionEntity>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val clientInvoices = remember(invoices, client.id) {
-        invoices.filter { it.clientId == client.id || it.clientName.equals(client.name, ignoreCase = true) }
-    }
-    val clientSubscriptions = remember(subscriptions, client.id) {
-        subscriptions.filter { it.clientId == client.id || it.clientName.equals(client.name, ignoreCase = true) }
-    }
-
-    val totalBilled = clientInvoices.sumOf { it.totalAmount }
-    val balanceDue = clientInvoices.sumOf { it.balanceDue }
-    val overdueCount = clientInvoices.count { it.invoiceStatus == com.example.data.model.InvoiceStatus.OVERDUE }
-    val pendingCount = clientInvoices.count { it.invoiceStatus == com.example.data.model.InvoiceStatus.PENDING }
-    val paidCount = clientInvoices.count { it.invoiceStatus == com.example.data.model.InvoiceStatus.PAID }
-    val activeSubsCount = clientSubscriptions.count { it.subscriptionStatus == com.example.data.model.SubscriptionStatus.ACTIVE }
-
-    val initials = client.name
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .mapNotNull { it.firstOrNull()?.uppercase() }
-        .joinToString("")
-        .ifBlank { "CL" }
-
-    Card(
-        modifier = modifier
-            .width(220.dp)
-            .clickable { onClick() }
-            .testTag("dashboard_client_card_${client.id}"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            // Header: Avatar & Health Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = NavyDark,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = initials,
-                            color = AccentGold,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = when {
-                        overdueCount > 0 -> StatusOverdueBg
-                        pendingCount > 0 -> StatusPendingBg
-                        paidCount > 0 -> StatusPaidBg
-                        else -> StatusDraftBg
-                    }
-                ) {
-                    Text(
-                        text = when {
-                            overdueCount > 0 -> "OVERDUE ($overdueCount)"
-                            pendingCount > 0 -> "PENDING"
-                            paidCount > 0 -> "ALL SETTLED"
-                            else -> "NEW"
-                        },
-                        color = when {
-                            overdueCount > 0 -> StatusOverdue
-                            pendingCount > 0 -> StatusPending
-                            paidCount > 0 -> StatusPaid
-                            else -> StatusDraft
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Store Name & Contact
-            Text(
-                text = client.name,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = if (client.contactPerson.isNotBlank()) client.contactPerson else client.id,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Financial Summary Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Total Invoiced",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = Formatters.formatCurrency(totalBilled, client.currency),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (balanceDue > 0) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Due",
-                            fontSize = 10.sp,
-                            color = if (overdueCount > 0) StatusOverdue else StatusPending
-                        )
-                        Text(
-                            text = Formatters.formatCurrency(balanceDue, client.currency),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (overdueCount > 0) StatusOverdue else StatusPending
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Footer Tags: Retainers & Invoices count
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Receipt,
-                            contentDescription = null,
-                            modifier = Modifier.size(10.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "${clientInvoices.size} inv",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (activeSubsCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = OceanBlue.copy(alpha = 0.12f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Autorenew,
-                                contentDescription = null,
-                                modifier = Modifier.size(10.dp),
-                                tint = OceanBlue
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "$activeSubsCount retainer",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = OceanBlue
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

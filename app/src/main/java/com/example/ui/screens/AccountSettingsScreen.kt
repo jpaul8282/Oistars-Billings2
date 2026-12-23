@@ -45,6 +45,7 @@ import com.example.ui.components.CONTACT_SERVICE_EMAIL
 import com.example.ui.components.ContactServiceDialog
 import com.example.ui.components.DataSafetyPolicyDialog
 import com.example.ui.components.SecurityPolicyDialog
+import com.example.ui.components.SettingsPreferencesCard
 import com.example.ui.components.copyContactEmailToClipboard
 import com.example.ui.components.launchContactEmailClient
 import androidx.compose.material3.AlertDialog
@@ -108,9 +109,14 @@ fun AccountSettingsScreen(
     onToggleAutoEmailReceipts: ((Boolean) -> Unit)? = null,
     isDarkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
+    appLanguage: String = businessProfile.appLanguage,
+    onSelectLanguage: ((String) -> Unit)? = null,
     onLogout: () -> Unit,
     onNavigateToPayouts: (() -> Unit)? = null,
     onNavigateToSecurityCenter: (() -> Unit)? = null,
+    spatialEnabled: Boolean = businessProfile.spatialEnabled,
+    onToggleSpatialEnabled: ((Boolean) -> Unit)? = null,
+    onOpenSpatialStudio: (() -> Unit)? = null,
     pendingSecurityAlertsCount: Int = 0,
     onSyncToCloud: (() -> Unit)? = null,
     syncStatusMessage: String? = null,
@@ -521,74 +527,28 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Section: Preferences & Toggles
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Preferences & Security",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-
-                SettingsToggleRow(
-                    icon = Icons.Default.DarkMode,
-                    title = "Dark Theme",
-                    subtitle = "Toggle dark appearance for high-contrast viewing",
-                    checked = isDarkTheme,
-                    onCheckedChange = onToggleDarkTheme
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-                SettingsToggleRow(
-                    icon = Icons.Default.Notifications,
-                    title = "Automated Receipts",
-                    subtitle = "Generate transaction receipts when marking invoices paid",
-                    checked = autoEmailReceipts,
-                    onCheckedChange = { enabled ->
-                        autoEmailReceipts = enabled
-                        onToggleAutoEmailReceipts?.invoke(enabled)
-                    }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-                SettingsToggleRow(
-                    icon = Icons.Default.Fingerprint,
-                    title = "Require Biometric / Passkey",
-                    subtitle = "Lock app with BiometricPrompt and protect sensitive actions",
-                    checked = biometricLock,
-                    onCheckedChange = { enabled ->
-                        biometricLock = enabled
-                        onToggleBiometricLock?.invoke(enabled)
-                    }
-                )
-
-                if (onNavigateToSecurityCenter != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-                    SettingsNavRow(
-                        icon = Icons.Default.Security,
-                        title = if (pendingSecurityAlertsCount > 0) {
-                            "Security Operations & Threat Defense ($pendingSecurityAlertsCount Alerts)"
-                        } else {
-                            "Security Operations & Threat Defense"
-                        },
-                        onClick = onNavigateToSecurityCenter
-                    )
-                }
-            }
-        }
+        // Section: Preferences & Security (extracted component with Dark Theme + Language Switcher)
+        SettingsPreferencesCard(
+            isDarkTheme = isDarkTheme,
+            onToggleDarkTheme = onToggleDarkTheme,
+            appLanguage = appLanguage,
+            onSelectLanguage = onSelectLanguage,
+            autoEmailReceipts = autoEmailReceipts,
+            onToggleAutoEmailReceipts = { enabled ->
+                autoEmailReceipts = enabled
+                onToggleAutoEmailReceipts?.invoke(enabled)
+            },
+            biometricLock = biometricLock,
+            onToggleBiometricLock = { enabled ->
+                biometricLock = enabled
+                onToggleBiometricLock?.invoke(enabled)
+            },
+            pendingSecurityAlertsCount = pendingSecurityAlertsCount,
+            onNavigateToSecurityCenter = onNavigateToSecurityCenter,
+            spatialEnabled = spatialEnabled,
+            onToggleSpatialEnabled = onToggleSpatialEnabled,
+            onOpenSpatialStudio = onOpenSpatialStudio
+        )
 
         // Section: Policies & Health Disclaimers
         Card(
