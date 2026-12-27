@@ -133,6 +133,7 @@ fun StatusBadge(
             InvoiceStatus.OVERDUE -> StatusOverdueDark.copy(alpha = 0.20f) to StatusOverdueDark
             InvoiceStatus.DRAFT -> StatusDraftDark.copy(alpha = 0.18f) to StatusDraftDark
             InvoiceStatus.QUOTE -> OceanBlue.copy(alpha = 0.22f) to Color(0xFF93C5FD)
+            InvoiceStatus.CREDIT_NOTE -> Color(0xFF7C3AED).copy(alpha = 0.24f) to Color(0xFFC4B5FD)
         }
     } else {
         when (status) {
@@ -141,6 +142,7 @@ fun StatusBadge(
             InvoiceStatus.OVERDUE -> StatusOverdueBg to StatusOverdue
             InvoiceStatus.DRAFT -> StatusDraftBg to StatusDraft
             InvoiceStatus.QUOTE -> OceanBlue.copy(alpha = 0.12f) to OceanBlue
+            InvoiceStatus.CREDIT_NOTE -> Color(0xFFEDE9FE) to Color(0xFF6D28D9)
         }
     }
 

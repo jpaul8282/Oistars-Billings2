@@ -46,9 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.BusinessProfile
 import com.example.ui.theme.OceanBlue
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.util.VatSummaryCalculator
 import com.oistars.billings.R
@@ -57,6 +59,7 @@ import java.util.Locale
 @Composable
 fun VatSummaryDialog(
     invoices: List<InvoiceEntity>,
+    expenses: List<ExpenseEntity> = emptyList(),
     businessProfile: BusinessProfile = BusinessProfile(),
     onDismissRequest: () -> Unit
 ) {
@@ -65,8 +68,8 @@ fun VatSummaryDialog(
     var selectedYear by remember { mutableIntStateOf(initialPeriod.first) }
     var selectedQuarter by remember { mutableIntStateOf(initialPeriod.second) }
 
-    val summary = remember(invoices, selectedYear, selectedQuarter) {
-        VatSummaryCalculator.computeQuarterSummary(invoices, selectedYear, selectedQuarter)
+    val summary = remember(invoices, expenses, selectedYear, selectedQuarter) {
+        VatSummaryCalculator.computeQuarterSummary(invoices, expenses, selectedYear, selectedQuarter)
     }
 
     AlertDialog(
@@ -189,18 +192,46 @@ fun VatSummaryDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VatStatCard(
-                        label = stringResource(R.string.vat_gross_total),
-                        value = Formatters.formatCurrency(summary.grossTotal, businessProfile.currency),
-                        accent = StatusPaid,
+                        label = stringResource(R.string.vat_output_label),
+                        value = Formatters.formatCurrency(summary.vatTotal, businessProfile.currency),
+                        accent = OceanBlue,
                         modifier = Modifier.weight(1f)
                     )
                     VatStatCard(
-                        label = "Invoices / Paid",
+                        label = stringResource(R.string.vat_input_label),
+                        value = Formatters.formatCurrency(summary.inputVatTotal, businessProfile.currency),
+                        accent = StatusPaid,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VatStatCard(
+                        label = if (summary.netVatDue >= 0.0) {
+                            stringResource(R.string.vat_net_due_label)
+                        } else {
+                            stringResource(R.string.vat_net_reclaim_label)
+                        },
+                        value = Formatters.formatCurrency(kotlin.math.abs(summary.netVatDue), businessProfile.currency),
+                        accent = if (summary.netVatDue >= 0.0) StatusOverdue else StatusPaid,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VatStatCard(
+                        label = stringResource(R.string.vat_invoices_paid_label),
                         value = "${summary.invoiceCount} / ${summary.paidCount}",
                         accent = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                Text(
+                    text = stringResource(R.string.vat_credit_expenses_meta, summary.creditNoteCount, summary.expenseCount),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 // Rate breakdown section
                 Surface(
@@ -220,7 +251,7 @@ fun VatSummaryDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Excludes draft invoices. Based on invoice issue date.",
+                            text = stringResource(R.string.vat_breakdown_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
@@ -238,9 +269,9 @@ fun VatSummaryDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Rate", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.9f))
-                                Text("Net Base", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                                Text("VAT", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.vat_col_rate), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.9f))
+                                Text(stringResource(R.string.vat_col_net), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
+                                Text(stringResource(R.string.vat_col_vat), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                             summary.rateBreakdowns.forEach { row ->

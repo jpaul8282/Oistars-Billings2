@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.model.BusinessProfile
 import com.example.data.model.InvoiceStatus
@@ -25,13 +26,20 @@ data class QuarterlyVatSummary(
     val netTaxableTotal: Double,
     val vatTotal: Double,
     val grossTotal: Double,
-    val rateBreakdowns: List<VatRateBreakdown>
+    val rateBreakdowns: List<VatRateBreakdown>,
+    val creditNoteCount: Int = 0,
+    val expenseCount: Int = 0,
+    val inputNetTotal: Double = 0.0,
+    val inputVatTotal: Double = 0.0,
+    val inputGrossTotal: Double = 0.0,
+    val netVatDue: Double = vatTotal - inputVatTotal
 ) {
     val quarterLabel: String get() = "Q$quarter $year"
 }
 
 /**
- * Calculates quarterly VAT (Dutch BTW-aangifte) totals from non-draft invoices
+ * Calculates quarterly VAT (Dutch BTW-aangifte) totals from finalized invoices,
+ * credit notes (reducing output VAT), and recorded business expenses (input VAT / voorbelasting),
  * and exports formula-safe RFC-4180 CSV reports via FileProvider.
  */
 object VatSummaryCalculator {
@@ -42,28 +50,51 @@ object VatSummaryCalculator {
         invoices: List<InvoiceEntity>,
         year: Int,
         quarter: Int
+    ): QuarterlyVatSummary = computeQuarterSummary(
+        invoices = invoices,
+        expenses = emptyList(),
+        year = year,
+        quarter = quarter
+    )
+
+    fun computeQuarterSummary(
+        invoices: List<InvoiceEntity>,
+        expenses: List<ExpenseEntity>,
+        year: Int,
+        quarter: Int
     ): QuarterlyVatSummary {
-        val matching = invoices.filter { inv ->
+        val matchingInvoices = invoices.filter { inv ->
             inv.invoiceStatus != InvoiceStatus.DRAFT &&
                 inv.invoiceStatus != InvoiceStatus.QUOTE &&
                 isInvoiceInQuarter(inv.issueDate, year, quarter)
         }
 
+        val matchingExpenses = expenses.filter { exp ->
+            isInvoiceInQuarter(exp.expenseDate, year, quarter)
+        }
+
         val rateBuckets = sortedMapOf<Double, Pair<Double, Double>>()
-        for (inv in matching) {
+        for (inv in matchingInvoices) {
+            val isCreditNote = inv.invoiceStatus == InvoiceStatus.CREDIT_NOTE
             val items = inv.items
             if (items.isNotEmpty()) {
                 for (item in items) {
                     val key = item.taxRate
                     val prev = rateBuckets[key] ?: (0.0 to 0.0)
-                    val net = (item.subtotal - item.discountAmount).coerceAtLeast(0.0)
-                    rateBuckets[key] = (prev.first + net) to (prev.second + item.taxAmount)
+                    val rawNet = item.subtotal - item.discountAmount
+                    val signedNet = if (isCreditNote && rawNet > 0.0) -rawNet else rawNet
+                    val signedTax = if (isCreditNote && item.taxAmount > 0.0) -item.taxAmount else item.taxAmount
+                    rateBuckets[key] = (prev.first + signedNet) to (prev.second + signedTax)
                 }
-            } else if (inv.taxTotal > 0.0 || inv.subtotal > 0.0) {
-                val net = (inv.subtotal - inv.discountTotal).coerceAtLeast(0.0)
-                val inferredRate = if (net > 0.0) ((inv.taxTotal / net) * 100.0).toInt().toDouble() else 0.0
+            } else if (inv.taxTotal != 0.0 || inv.subtotal != 0.0) {
+                val rawNet = inv.subtotal - inv.discountTotal
+                val signedNet = if (isCreditNote && rawNet > 0.0) -rawNet else rawNet
+                val signedTax = if (isCreditNote && inv.taxTotal > 0.0) -inv.taxTotal else inv.taxTotal
+                val absNet = kotlin.math.abs(signedNet)
+                val absTax = kotlin.math.abs(signedTax)
+                val inferredRate = if (absNet > 0.0) kotlin.math.round((absTax / absNet) * 100.0) else 0.0
                 val prev = rateBuckets[inferredRate] ?: (0.0 to 0.0)
-                rateBuckets[inferredRate] = (prev.first + net) to (prev.second + inv.taxTotal)
+                rateBuckets[inferredRate] = (prev.first + signedNet) to (prev.second + signedTax)
             }
         }
 
@@ -71,15 +102,37 @@ object VatSummaryCalculator {
             VatRateBreakdown(ratePercent = rate, netBase = totals.first, vatAmount = totals.second)
         }
 
+        val netTaxableTotal = matchingInvoices.sumOf { inv ->
+            val rawNet = inv.subtotal - inv.discountTotal
+            if (inv.invoiceStatus == InvoiceStatus.CREDIT_NOTE && rawNet > 0.0) -rawNet else rawNet
+        }
+        val outputVatTotal = matchingInvoices.sumOf { inv ->
+            if (inv.invoiceStatus == InvoiceStatus.CREDIT_NOTE && inv.taxTotal > 0.0) -inv.taxTotal else inv.taxTotal
+        }
+        val grossTotal = matchingInvoices.sumOf { inv ->
+            if (inv.invoiceStatus == InvoiceStatus.CREDIT_NOTE && inv.totalAmount > 0.0) -inv.totalAmount else inv.totalAmount
+        }
+
+        val inputNetTotal = matchingExpenses.sumOf { it.netAmount }
+        val inputVatTotal = matchingExpenses.sumOf { it.vatAmount }
+        val inputGrossTotal = matchingExpenses.sumOf { it.grossAmount }
+        val netVatDue = outputVatTotal - inputVatTotal
+
         return QuarterlyVatSummary(
             year = year,
             quarter = quarter,
-            invoiceCount = matching.size,
-            paidCount = matching.count { it.invoiceStatus == InvoiceStatus.PAID },
-            netTaxableTotal = matching.sumOf { (it.subtotal - it.discountTotal).coerceAtLeast(0.0) },
-            vatTotal = matching.sumOf { it.taxTotal },
-            grossTotal = matching.sumOf { it.totalAmount },
-            rateBreakdowns = breakdowns
+            invoiceCount = matchingInvoices.count { it.invoiceStatus != InvoiceStatus.CREDIT_NOTE },
+            paidCount = matchingInvoices.count { it.invoiceStatus == InvoiceStatus.PAID },
+            netTaxableTotal = netTaxableTotal,
+            vatTotal = outputVatTotal,
+            grossTotal = grossTotal,
+            rateBreakdowns = breakdowns,
+            creditNoteCount = matchingInvoices.count { it.invoiceStatus == InvoiceStatus.CREDIT_NOTE },
+            expenseCount = matchingExpenses.size,
+            inputNetTotal = inputNetTotal,
+            inputVatTotal = inputVatTotal,
+            inputGrossTotal = inputGrossTotal,
+            netVatDue = netVatDue
         )
     }
 
@@ -161,6 +214,38 @@ object VatSummaryCalculator {
                 businessProfile.currency
             )
             sb.appendLine(totalRow.joinToString(",") { InvoiceCsvExporter.escapeCsvField(it) })
+        }
+
+        if (summary.expenseCount > 0 || summary.inputVatTotal > 0.0 || summary.creditNoteCount > 0) {
+            val inputRow = listOf(
+                "${summary.quarterLabel} INPUT VAT (EXPENSES)",
+                businessProfile.legalName,
+                businessProfile.vatNumber,
+                businessProfile.kvkNumber,
+                summary.expenseCount.toString(),
+                summary.creditNoteCount.toString(),
+                "DEDUCTIBLE",
+                formatDec(summary.inputNetTotal),
+                formatDec(-summary.inputVatTotal),
+                formatDec(summary.inputGrossTotal),
+                businessProfile.currency
+            )
+            sb.appendLine(inputRow.joinToString(",") { InvoiceCsvExporter.escapeCsvField(it) })
+
+            val netRow = listOf(
+                "${summary.quarterLabel} NET VAT DUE",
+                businessProfile.legalName,
+                businessProfile.vatNumber,
+                businessProfile.kvkNumber,
+                summary.invoiceCount.toString(),
+                summary.paidCount.toString(),
+                "NET",
+                formatDec(summary.netTaxableTotal - summary.inputNetTotal),
+                formatDec(summary.netVatDue),
+                formatDec(summary.grossTotal - summary.inputGrossTotal),
+                businessProfile.currency
+            )
+            sb.appendLine(netRow.joinToString(",") { InvoiceCsvExporter.escapeCsvField(it) })
         }
         return sb.toString()
     }

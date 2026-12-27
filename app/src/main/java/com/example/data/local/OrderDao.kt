@@ -14,6 +14,9 @@ interface OrderDao {
     @Query("SELECT * FROM orders ORDER BY timestamp DESC")
     fun getAllOrders(): Flow<List<Order>>
 
+    @Query("SELECT * FROM orders ORDER BY timestamp DESC")
+    suspend fun getAllOrdersOnce(): List<Order>
+
     @Query("SELECT * FROM orders WHERE clientID = :clientId ORDER BY timestamp DESC")
     fun getOrdersForClient(clientId: String): Flow<List<Order>>
 

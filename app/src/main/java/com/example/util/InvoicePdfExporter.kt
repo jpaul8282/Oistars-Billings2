@@ -68,9 +68,10 @@ object InvoicePdfExporter {
             appendLine("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj")
             appendLine("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj")
             appendLine("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj")
-            val sepaPayload = SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
+            val docTitle = if (invoice.invoiceStatus == InvoiceStatus.CREDIT_NOTE) "CREDIT NOTE" else if (invoice.invoiceStatus == InvoiceStatus.QUOTE) "QUOTE" else "INVOICE"
+            val sepaPayload = if (invoice.invoiceStatus == InvoiceStatus.QUOTE || invoice.invoiceStatus == InvoiceStatus.DRAFT || invoice.invoiceStatus == InvoiceStatus.CREDIT_NOTE) null else SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
             val streamContent = buildString {
-                append("BT /F1 16 Tf 50 780 Td (INVOICE #${invoice.id} - ${invoice.clientName}) Tj ")
+                append("BT /F1 16 Tf 50 780 Td ($docTitle #${invoice.id} - ${invoice.clientName}) Tj ")
                 append("0 -25 Td (Issuer: ${businessProfile.legalName} | VAT: ${businessProfile.vatNumber} | KvK: ${businessProfile.kvkNumber}) Tj ")
                 append("0 -20 Td (Beneficiary: ${businessProfile.billingOwnerName} | Bank: ${businessProfile.bankName}) Tj ")
                 append("0 -20 Td (IBAN: ${businessProfile.normalizedIban} | BIC: ${businessProfile.normalizedBic}) Tj ")
@@ -115,32 +116,58 @@ object InvoicePdfExporter {
         paint.color = Color.parseColor("#005AC1") // Primary Ocean Blue
         canvas.drawRect(0f, 0f, 595f, 10f, paint)
 
-        // 2. Brand & Company Info Header
+        // 2. Brand Logo (if configured) & Company Info Header
+        val logoBitmap = BillingLogoManager.loadLogoBitmap(businessProfile.logoPath)
+        val headerTextLeft = if (logoBitmap != null) {
+            val logoSize = 46f
+            val logoRect = RectF(leftMargin, 30f, leftMargin + logoSize, 30f + logoSize)
+            canvas.drawBitmap(logoBitmap, null, logoRect, null)
+            logoBitmap.recycle()
+            leftMargin + logoSize + 12f
+        } else {
+            leftMargin
+        }
+
+        val docTitle = when (invoice.invoiceStatus) {
+            InvoiceStatus.CREDIT_NOTE -> "CREDIT NOTE"
+            InvoiceStatus.QUOTE -> "QUOTE"
+            else -> "INVOICE"
+        }
+        val docNumberLabel = when (invoice.invoiceStatus) {
+            InvoiceStatus.CREDIT_NOTE -> "Credit Note #${invoice.id}"
+            InvoiceStatus.QUOTE -> "Quote #${invoice.id}"
+            else -> "Invoice #${invoice.id}"
+        }
+
         currentY = 52f
         paint.color = Color.parseColor("#001F2A") // Navy Dark
-        paint.textSize = 22f
+        paint.textSize = 20f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("OISTARS BILLINGS", leftMargin, currentY, paint)
+        canvas.drawText("OISTARS BILLINGS", headerTextLeft, currentY, paint)
 
-        // Invoice Header Title (Right aligned)
+        // Document Header Title (Right aligned)
         paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 24f
-        paint.color = Color.parseColor("#005AC1")
-        canvas.drawText("INVOICE", rightMargin, currentY, paint)
+        paint.textSize = 22f
+        paint.color = if (invoice.invoiceStatus == InvoiceStatus.CREDIT_NOTE) {
+            Color.parseColor("#6D28D9")
+        } else {
+            Color.parseColor("#005AC1")
+        }
+        canvas.drawText(docTitle, rightMargin, currentY, paint)
 
         paint.textAlign = Paint.Align.LEFT
         currentY += 16f
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         paint.color = Color.parseColor("#49454F")
-        canvas.drawText(businessProfile.legalName, leftMargin, currentY, paint)
+        canvas.drawText(businessProfile.legalName, headerTextLeft, currentY, paint)
 
-        // Invoice Number Right Aligned
+        // Document Number Right Aligned
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 12f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.color = Color.parseColor("#1D1B20")
-        canvas.drawText("Invoice #${invoice.id}", rightMargin, currentY, paint)
+        canvas.drawText(docNumberLabel, rightMargin, currentY, paint)
 
         paint.textAlign = Paint.Align.LEFT
         currentY += 14f
@@ -170,6 +197,7 @@ object InvoicePdfExporter {
             InvoiceStatus.OVERDUE -> Color.parseColor("#FFDAD6") to Color.parseColor("#B3261E")
             InvoiceStatus.DRAFT -> Color.parseColor("#E1E2EC") to Color.parseColor("#44474E")
             InvoiceStatus.QUOTE -> Color.parseColor("#DBEAFE") to Color.parseColor("#005AC1")
+            InvoiceStatus.CREDIT_NOTE -> Color.parseColor("#EDE9FE") to Color.parseColor("#6D28D9")
         }
 
         val badgeWidth = 90f
@@ -361,7 +389,11 @@ object InvoicePdfExporter {
         paint.color = Color.parseColor("#F4F6F9")
         canvas.drawRoundRect(paymentCardRect, 6f, 6f, paint)
 
-        val sepaPayload = SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
+        val sepaPayload = if (
+            invoice.invoiceStatus == InvoiceStatus.QUOTE ||
+            invoice.invoiceStatus == InvoiceStatus.DRAFT ||
+            invoice.invoiceStatus == InvoiceStatus.CREDIT_NOTE
+        ) null else SepaQrCodeGenerator.buildEpcPayload(invoice, businessProfile)
         val sepaMatrix = sepaPayload?.let { runCatching { SepaQrCodeGenerator.encodeQrMatrix(it, marginModules = 1) }.getOrNull() }
 
         paint.textAlign = Paint.Align.LEFT

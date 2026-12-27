@@ -171,3 +171,25 @@ data class PayoutEntity(
             !ingTransactionId.isNullOrBlank() ||
             payoutSpeed.startsWith("ING_", ignoreCase = true)
 }
+
+@Entity(tableName = "expenses")
+data class ExpenseEntity(
+    @PrimaryKey
+    val id: String = "EXP-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}",
+    val vendorName: String,
+    val category: String = com.example.data.model.ExpenseCategory.SOFTWARE.name,
+    val description: String = "",
+    val netAmount: Double = 0.0,
+    val vatRate: Double = 21.0,
+    val vatAmount: Double = netAmount * (vatRate / 100.0),
+    val grossAmount: Double = netAmount + vatAmount,
+    val currency: String = "EUR",
+    val expenseDate: Long = System.currentTimeMillis(),
+    val receiptRef: String = "",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val expenseCategory: com.example.data.model.ExpenseCategory
+        get() = com.example.data.model.ExpenseCategory.fromString(category)
+}
+

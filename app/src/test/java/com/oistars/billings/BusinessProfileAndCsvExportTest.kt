@@ -37,8 +37,19 @@ class BusinessProfileAndCsvExportTest {
     fun `business profile validates IBAN and BIC formats and formats display strings`() {
         assertTrue(BusinessProfile.isValidIbanFormat("NL43 INGB 0006 3721 46"))
         assertTrue(BusinessProfile.isValidIbanFormat("nl43ingb0006372146"))
+        assertTrue(BusinessProfile.isValidIbanFormat("NL91 ABNA 0417 1643 00"))
+        assertTrue(BusinessProfile.isValidIbanFormat("DE89 3704 0044 0532 0130 00"))
+        assertTrue(BusinessProfile.isValidIbanFormat("GB82 WEST 1234 5698 7654 32"))
+        // Single-digit typos and mismatched bank codes must fail ISO 13616 MOD-97-10 checksum verification
+        assertFalse(BusinessProfile.isValidIbanFormat("NL91 RABO 0417 1643 00"))
+        assertFalse(BusinessProfile.isValidIbanFormat("NL44 INGB 0006 3721 46"))
+        assertFalse(BusinessProfile.isValidIbanFormat("NL43 INGB 0006 3721 47"))
+        assertFalse(BusinessProfile.isValidIbanFormat("DE89 3704 0044 0532 0130 01"))
         assertFalse(BusinessProfile.isValidIbanFormat("INVALID"))
         assertFalse(BusinessProfile.isValidIbanFormat("1234567890"))
+
+        assertEquals("", com.example.data.service.IngBankHelpers.normalizeIban(null))
+        assertEquals("••••", com.example.data.service.IngBankHelpers.maskIban(""))
 
         assertTrue(BusinessProfile.isValidBicFormat("INGBNL2A"))
         assertTrue(BusinessProfile.isValidBicFormat("INGBNL2AXXX"))

@@ -8,11 +8,33 @@ enum class InvoiceStatus(val label: String) {
     PENDING("Pending"),
     OVERDUE("Overdue"),
     DRAFT("Draft"),
-    QUOTE("Quote");
+    QUOTE("Quote"),
+    CREDIT_NOTE("Credit Note");
 
     companion object {
         fun fromString(value: String): InvoiceStatus {
-            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: PENDING
+            val trimmed = value.trim()
+            val snake = trimmed.replace(' ', '_')
+            return entries.firstOrNull {
+                it.name.equals(snake, ignoreCase = true) || it.label.equals(trimmed, ignoreCase = true)
+            } ?: PENDING
+        }
+    }
+}
+
+enum class ExpenseCategory(val label: String) {
+    SOFTWARE("Software & SaaS"),
+    HOSTING("Hosting & Cloud"),
+    OFFICE("Office & Equipment"),
+    TRAVEL("Travel & Transport"),
+    MARKETING("Marketing & Ads"),
+    PROFESSIONAL("Accounting & Legal"),
+    INVENTORY("Inventory & Shipping"),
+    OTHER("Other");
+
+    companion object {
+        fun fromString(value: String): ExpenseCategory {
+            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: OTHER
         }
     }
 }

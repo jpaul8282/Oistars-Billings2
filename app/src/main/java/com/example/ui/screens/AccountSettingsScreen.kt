@@ -41,13 +41,17 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.VerifiedUser
+import android.net.Uri
 import com.example.ui.components.CONTACT_SERVICE_EMAIL
 import com.example.ui.components.ContactServiceDialog
 import com.example.ui.components.DataSafetyPolicyDialog
 import com.example.ui.components.SecurityPolicyDialog
+import com.example.ui.components.SettingsBackupAndBrandingCard
 import com.example.ui.components.SettingsPreferencesCard
 import com.example.ui.components.copyContactEmailToClipboard
 import com.example.ui.components.launchContactEmailClient
+import com.example.util.BackupSummary
+import com.oistars.billings.R
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -111,7 +116,7 @@ fun AccountSettingsScreen(
     onToggleDarkTheme: (Boolean) -> Unit,
     appLanguage: String = businessProfile.appLanguage,
     onSelectLanguage: ((String) -> Unit)? = null,
-    onLogout: () -> Unit,
+    onLogout: (() -> Unit)? = null,
     onNavigateToPayouts: (() -> Unit)? = null,
     onNavigateToSecurityCenter: (() -> Unit)? = null,
     spatialEnabled: Boolean = businessProfile.spatialEnabled,
@@ -120,6 +125,9 @@ fun AccountSettingsScreen(
     pendingSecurityAlertsCount: Int = 0,
     onSyncToCloud: (() -> Unit)? = null,
     syncStatusMessage: String? = null,
+    onUpdateLogoPath: ((String) -> Unit)? = null,
+    onExportEncryptedBackup: ((Uri, String, (Result<BackupSummary>) -> Unit) -> Unit)? = null,
+    onRestoreEncryptedBackup: ((Uri, String, (Result<BackupSummary>) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var billingOwnerName by remember(businessProfile.billingOwnerName) { mutableStateOf(businessProfile.billingOwnerName) }
@@ -307,7 +315,7 @@ fun AccountSettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Merchant Organization",
+                        text = stringResource(R.string.settings_merchant_org),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -410,7 +418,7 @@ fun AccountSettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Settlement Bank Account",
+                        text = stringResource(R.string.settings_settlement_bank),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -550,6 +558,14 @@ fun AccountSettingsScreen(
             onOpenSpatialStudio = onOpenSpatialStudio
         )
 
+        // Section: Custom PDF Logo & Encrypted Local Backup
+        SettingsBackupAndBrandingCard(
+            logoPath = businessProfile.logoPath,
+            onUpdateLogoPath = { onUpdateLogoPath?.invoke(it) },
+            onExportEncryptedBackup = onExportEncryptedBackup,
+            onRestoreEncryptedBackup = onRestoreEncryptedBackup
+        )
+
         // Section: Policies & Health Disclaimers
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -564,7 +580,7 @@ fun AccountSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Compliance & Policies",
+                    text = stringResource(R.string.settings_compliance_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -736,7 +752,7 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Section: Firebase Cloud Sync
+        // Section: Local-First Storage
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -755,7 +771,7 @@ fun AccountSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Firebase Cloud Database",
+                        text = stringResource(R.string.settings_local_storage_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -776,7 +792,7 @@ fun AccountSettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Active",
+                                text = stringResource(R.string.settings_local_storage_badge),
                                 color = StatusPaid,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -786,60 +802,10 @@ fun AccountSettingsScreen(
                 }
 
                 Text(
-                    text = "Cloud-backed persistence via Firebase Firestore Enterprise & Google Sign-In Authentication.",
+                    text = stringResource(R.string.settings_local_storage_desc),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Database ID: ai-studio-android-oistarsb-ae8638b7-0186-4ab3-a014-3348c77a4205",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Region: europe-west2 (London) • Auth: Google Identity",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (!syncStatusMessage.isNullOrBlank()) {
-                    Surface(
-                        color = OceanBlue.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = syncStatusMessage,
-                            fontSize = 12.sp,
-                            color = OceanBlue,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-
-                if (onSyncToCloud != null) {
-                    OutlinedButton(
-                        onClick = onSyncToCloud,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sync_firestore_btn")
-                    ) {
-                        Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp), tint = OceanBlue)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sync Local Ledger to Firestore", fontWeight = FontWeight.SemiBold)
-                    }
-                }
             }
         }
 
@@ -852,11 +818,11 @@ fun AccountSettingsScreen(
                 onClick = {
                     val validIban = BusinessProfile.isValidIbanFormat(ibanNumber)
                     val validBic = BusinessProfile.isValidBicFormat(bicCode)
-                    ibanError = if (!validIban) "Enter a valid IBAN (e.g. NL43 INGB 0006 3721 46)" else null
+                    ibanError = if (!validIban) "Enter a valid IBAN passing MOD-97-10 check (e.g. NL43 INGB 0006 3721 46)" else null
                     bicError = if (!validBic) "Enter a valid 8 or 11 character BIC" else null
                     if (!validIban || !validBic) return@Button
 
-                    val updatedProfile = BusinessProfile(
+                    val updatedProfile = businessProfile.copy(
                         billingOwnerName = billingOwnerName.trim().ifBlank { BusinessProfile.DEFAULT_OWNER_NAME },
                         billingOwnerEmail = billingOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_OWNER_EMAIL },
                         legalName = legalName.trim().ifBlank { BusinessProfile.DEFAULT_LEGAL_NAME },
@@ -889,21 +855,23 @@ fun AccountSettingsScreen(
             ) {
                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save Changes", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_save_changes), fontWeight = FontWeight.Bold)
             }
 
-            OutlinedButton(
-                onClick = { showLogoutConfirm = true },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusOverdue),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("logout_settings_btn")
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Log Out", fontWeight = FontWeight.Bold)
+            if (onLogout != null) {
+                OutlinedButton(
+                    onClick = { showLogoutConfirm = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusOverdue),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("logout_settings_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Log Out", fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -915,7 +883,7 @@ fun AccountSettingsScreen(
     if (showSaveToast) {
         AlertDialog(
             onDismissRequest = { showSaveToast = false },
-            title = { Text("Settings Saved", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_saved_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Saved '$legalName' (${BusinessProfile.formatIbanDisplay(ibanNumber)} / ${bicCode.uppercase()}). Changes are now synced across Dashboard, Payouts, Invoices, PDFs, and CSV exports."
@@ -926,14 +894,14 @@ fun AccountSettingsScreen(
                     onClick = { showSaveToast = false },
                     colors = ButtonDefaults.buttonColors(containerColor = OceanBlue)
                 ) {
-                    Text("OK")
+                    Text(stringResource(R.string.settings_ok))
                 }
             }
         )
     }
 
     // Logout Confirmation Dialog
-    if (showLogoutConfirm) {
+    if (showLogoutConfirm && onLogout != null) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
             title = { Text("Confirm Sign Out", fontWeight = FontWeight.Bold) },

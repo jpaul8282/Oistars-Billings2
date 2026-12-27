@@ -144,4 +144,160 @@
     <string name="spatial_intensity_label">Depth Intensity</string>
     <string name="spatial_grid_title">Perspective Grid Backdrop</string>
     <string name="spatial_grid_subtitle">Subtle vanishing-point horizon lines behind views</string>
+
+    <!-- Notifications -->
+    <string name="notif_overdue_channel_name">Overdue Invoice Reminders</string>
+    <string name="notif_overdue_channel_desc">Daily alerts for unpaid invoices past their due date</string>
+    <string name="notif_retainer_channel_name">Upcoming Retainer Reminders</string>
+    <string name="notif_retainer_channel_desc">Daily alerts for active retainers due within 3 days</string>
+    <string name="notif_overdue_title_single">1 Overdue Invoice</string>
+    <string name="notif_overdue_title_multi">%1$d Overdue Invoices</string>
+    <string name="notif_overdue_body">Total overdue: %1$s. Tap to review and send reminders.</string>
+    <string name="notif_retainer_title_single">1 Retainer Due Soon</string>
+    <string name="notif_retainer_title_multi">%1$d Retainers Due Soon</string>
+    <string name="notif_retainer_body">Upcoming retainer total: %1$s. Tap to generate invoices.</string>
+
+    <!-- Expenses & Input VAT -->
+    <string name="invoices_tab_documents">Invoices &amp; Quotes</string>
+    <string name="invoices_tab_expenses">Expenses</string>
+    <string name="invoices_filter_credits">Credits (%1$d)</string>
+    <string name="expenses_total_gross">Total Expenses</string>
+    <string name="expenses_input_vat">Input VAT (Deductible)</string>
+    <string name="expenses_records_count">%1$d expenses recorded</string>
+    <string name="expenses_empty_title">No business expenses recorded yet</string>
+    <string name="expenses_empty_subtitle">Track software, hosting, travel and receipts to deduct input VAT.</string>
+    <string name="expenses_add_button">Add Expense</string>
+    <string name="expenses_edit_title">Edit Expense</string>
+    <string name="expenses_new_title">New Business Expense</string>
+    <string name="expenses_vendor_label">Vendor / Supplier *</string>
+    <string name="expenses_description_label">Description</string>
+    <string name="expenses_category_label">Category</string>
+    <string name="expenses_net_amount_label">Net Amount (Excl. VAT) *</string>
+    <string name="expenses_vat_rate_label">VAT Rate (%)</string>
+    <string name="expenses_receipt_ref_label">Receipt / Invoice Ref</string>
+    <string name="expenses_notes_label">Notes</string>
+    <string name="expenses_preview_summary">VAT: %1$s • Gross: %2$s</string>
+    <string name="expenses_filter_all">All</string>
+    <string name="expenses_save">Save Expense</string>
+    <string name="expenses_delete_title">Delete Expense</string>
+    <string name="expenses_delete_confirm">Delete expense from %1$s (%2$s)?</string>
+    <string name="expenses_cat_software">Software</string>
+    <string name="expenses_cat_hosting">Hosting</string>
+    <string name="expenses_cat_office">Office</string>
+    <string name="expenses_cat_travel">Travel</string>
+    <string name="expenses_cat_marketing">Marketing</string>
+    <string name="expenses_cat_professional">Professional</string>
+    <string name="expenses_cat_inventory">Inventory</string>
+    <string name="expenses_cat_other">Other</string>
+
+    <!-- Credit Notes & Duplication -->
+    <string name="credit_note_details_title">Credit Note Details</string>
+    <string name="action_duplicate_invoice">Duplicate</string>
+    <string name="action_issue_credit_note">Credit Note</string>
+    <string name="credit_note_confirm_title">Issue Credit Note</string>
+    <string name="credit_note_confirm_body">Create a reversing credit note for invoice %1$s (%2$s)? This deducts output VAT in your quarterly report.</string>
+    <string name="credit_note_confirm_action">Issue Credit Note</string>
+    <string name="action_share_receipt">Share Receipt</string>
+    <string name="action_ai_comm">AI Client Communication &amp; Reminder</string>
+    <string name="delete_invoice_title">Delete Invoice</string>
+    <string name="delete_invoice_body">Are you sure you want to delete invoice %1$s? This action cannot be undone.</string>
+
+    <!-- VAT Dialog Extensions -->
+    <string name="vat_output_label">Output VAT</string>
+    <string name="vat_input_label">Input VAT (Deductible)</string>
+    <string name="vat_net_due_label">Net VAT Payable</string>
+    <string name="vat_net_reclaim_label">Net VAT Reclaimable</string>
+    <string name="vat_invoices_paid_label">Invoices / Paid</string>
+    <string name="vat_credit_expenses_meta">%1$d credit notes • %2$d expenses</string>
+    <string name="vat_breakdown_note">Excludes drafts &amp; quotes. Includes credit notes and expense input VAT.</string>
+    <string name="vat_col_rate">Rate</string>
+    <string name="vat_col_net">Net Base</string>
+    <string name="vat_col_vat">VAT</string>
+
+    <!-- Backup & Custom Logo -->
+    <string name="settings_branding_backup_title">PDF Branding &amp; Local Backup</string>
+    <string name="settings_logo_title">Custom Business Logo</string>
+    <string name="settings_logo_subtitle">Displayed on exported A4 PDF invoices and credit notes</string>
+    <string name="settings_logo_upload">Upload Logo</string>
+    <string name="settings_logo_replace">Change Logo</string>
+    <string name="settings_logo_remove">Remove</string>
+    <string name="settings_logo_saved">Business logo saved for PDF invoices.</string>
+    <string name="settings_logo_removed">Business logo removed.</string>
+    <string name="settings_logo_error">Could not save logo: %1$s</string>
+    <string name="settings_backup_title">Encrypted Local Backup</string>
+    <string name="settings_backup_subtitle">AES-256-GCM passphrase-protected JSON file stored where you choose. No cloud sign-in required.</string>
+    <string name="settings_backup_export">Export Backup</string>
+    <string name="settings_backup_restore">Restore Backup</string>
+    <string name="settings_backup_export_dialog_title">Encrypt &amp; Export Backup</string>
+    <string name="settings_backup_restore_dialog_title">Restore Encrypted Backup</string>
+    <string name="settings_backup_passphrase_hint">Passphrase (min. 6 characters)</string>
+    <string name="settings_backup_passphrase_error">Enter at least 6 characters.</string>
+    <string name="settings_backup_export_success">Encrypted backup saved (%1$d invoices, %2$d expenses, %3$d clients).</string>
+    <string name="settings_backup_restore_success">Restored %1$d invoices, %2$d expenses, %3$d clients.</string>
+    <string name="settings_backup_error">Backup failed: %1$s</string>
+    <string name="settings_local_storage_title">Local-First Storage</string>
+    <string name="settings_local_storage_badge">Private</string>
+    <string name="settings_local_storage_desc">All invoices, expenses, clients, and payouts are stored privately on this device. Use Encrypted Local Backup above for portable copies.</string>
+    <string name="settings_save_changes">Save Changes</string>
+    <string name="settings_saved_title">Settings Saved</string>
+    <string name="settings_ok">OK</string>
+    <string name="settings_merchant_org">Merchant Organization</string>
+    <string name="settings_settlement_bank">Settlement Bank Account</string>
+    <string name="settings_compliance_title">Compliance &amp; Policies</string>
+
+    <!-- Dashboard & Retainers Localization -->
+    <string name="dashboard_cash_flow_health">Cash Flow Health</string>
+    <string name="dashboard_stat_collected">Revenue Collected</string>
+    <string name="dashboard_stat_outstanding">Outstanding Balance</string>
+    <string name="dashboard_stat_mrr">Monthly MRR</string>
+    <string name="dashboard_stat_overdue">Overdue Balances</string>
+    <string name="dashboard_client_stores">Client Stores &amp; Accounts</string>
+    <string name="dashboard_client_stores_sub">Select any store to view billing ledger, contacts &amp; retainers</string>
+    <string name="dashboard_all_stores">All Stores (%1$d)</string>
+    <string name="dashboard_active_subs">Active Subscriptions</string>
+    <string name="dashboard_view_all">View All (%1$d)</string>
+    <string name="dashboard_recent_invoices">Recent Invoices</string>
+    <string name="dashboard_see_all">See All (%1$d)</string>
+    <string name="dashboard_bill_now">Bill Now</string>
+    <string name="dashboard_retainers_btn">Retainers</string>
+    <string name="dashboard_store_btn">Store</string>
+    <string name="dashboard_owner_payouts_title">Owner Payouts &amp; Settlement</string>
+    <string name="dashboard_owner_payouts_sub">Bankwire via Wero (EPI) &amp; SEPA Instant</string>
+    <string name="dashboard_available_withdrawal">AVAILABLE FOR WITHDRAWAL</string>
+    <string name="dashboard_withdraw_wero">Withdraw via Wero</string>
+    <string name="dashboard_view_payouts">View Payouts</string>
+    <string name="dashboard_paid_label">Paid: %1$s</string>
+    <string name="dashboard_pending_label">Pending: %1$s</string>
+    <string name="dashboard_overdue_label">Overdue: %1$s</string>
+
+    <string name="subs_empty_title">No recurring retainer plans configured</string>
+    <string name="subs_add_prompt">+ Add Retainer Plan</string>
+    <string name="subs_new_fab">New Retainer</string>
+    <string name="subs_next_billing">Next Billing: %1$s</string>
+    <string name="subs_save">Save Retainer</string>
+    <string name="subs_new_dialog_title">New Recurring Retainer</string>
+    <string name="subs_edit_dialog_title">Edit Retainer</string>
+
+    <!-- Biometric Lock -->
+    <string name="lock_title">Oistars Billings Locked</string>
+    <string name="lock_subtitle">Verify your identity to access billing, client records, and payouts for %1$s.</string>
+    <string name="lock_button">Unlock with Biometrics</string>
+
+    <!-- Live Payout Mode -->
+    <string name="payout_mode_title">Live Payout Mode</string>
+    <string name="payout_mode_badge_live_ready">LIVE</string>
+    <string name="payout_mode_badge_live_pending">LIVE SETUP</string>
+    <string name="payout_mode_badge_ledger">LEDGER</string>
+    <string name="payout_mode_desc_live">Routes payout requests to real bank rails when all checks pass.</string>
+    <string name="payout_mode_desc_ledger">Records payouts locally on this device only. No money is transferred.</string>
+    <string name="payout_mode_readiness_title">LIVE DISPATCH READINESS</string>
+    <string name="payout_check_iban_bic">Valid payout IBAN (MOD-97-10) &amp; BIC</string>
+    <string name="payout_check_backend">Remote HTTPS backend (%1$s)</string>
+    <string name="payout_check_live_rail">Stripe Live or ING Production rail active</string>
+    <string name="payout_check_auth">Authenticated backend session</string>
+    <string name="payout_mode_blocked_notice">Live dispatch is safely blocked until all checks above are green.</string>
+    <string name="payout_mode_check_readiness">Check Live Readiness</string>
+    <string name="payout_mode_confirm_title">Enable Live Payout Mode?</string>
+    <string name="payout_mode_confirm_body">When ready, payouts initiated in Live Payout Mode route directly to real Stripe or ING Open Banking rails and cannot always be reversed. You can switch back to Ledger Mode anytime.</string>
+    <string name="payout_mode_confirm_enable">Enable Live Mode</string>
 </resources>

@@ -144,4 +144,160 @@
     <string name="spatial_intensity_label">Diepte-intensiteit</string>
     <string name="spatial_grid_title">Perspectiefraster</string>
     <string name="spatial_grid_subtitle">Subtiele horizonlijnen op de achtergrond</string>
+
+    <!-- Meldingen -->
+    <string name="notif_overdue_channel_name">Herinneringen achterstallige facturen</string>
+    <string name="notif_overdue_channel_desc">Dagelijkse meldingen voor onbetaalde facturen na de vervaldatum</string>
+    <string name="notif_retainer_channel_name">Herinneringen voor abonnementen</string>
+    <string name="notif_retainer_channel_desc">Dagelijkse meldingen voor actieve abonnementen die binnen 3 dagen vervallen</string>
+    <string name="notif_overdue_title_single">1 vervallen factuur</string>
+    <string name="notif_overdue_title_multi">%1$d vervallen facturen</string>
+    <string name="notif_overdue_body">Totaal achterstallig: %1$s. Tik om te bekijken en herinneringen te sturen.</string>
+    <string name="notif_retainer_title_single">1 abonnement bijna verlengd</string>
+    <string name="notif_retainer_title_multi">%1$d abonnementen bijna verlengd</string>
+    <string name="notif_retainer_body">Aankomend totaal: %1$s. Tik om facturen te genereren.</string>
+
+    <!-- Uitgaven & Voorbelasting -->
+    <string name="invoices_tab_documents">Facturen &amp; offertes</string>
+    <string name="invoices_tab_expenses">Uitgaven</string>
+    <string name="invoices_filter_credits">Credit (%1$d)</string>
+    <string name="expenses_total_gross">Totale uitgaven</string>
+    <string name="expenses_input_vat">Voorbelasting (aftrekbaar)</string>
+    <string name="expenses_records_count">%1$d uitgaven geboekt</string>
+    <string name="expenses_empty_title">Nog geen zakelijke uitgaven geboekt</string>
+    <string name="expenses_empty_subtitle">Registreer software, hosting, reiskosten en bonnen om voorbelasting af te trekken.</string>
+    <string name="expenses_add_button">Uitgave toevoegen</string>
+    <string name="expenses_edit_title">Uitgave bewerken</string>
+    <string name="expenses_new_title">Nieuwe zakelijke uitgave</string>
+    <string name="expenses_vendor_label">Leverancier *</string>
+    <string name="expenses_description_label">Omschrijving</string>
+    <string name="expenses_category_label">Categorie</string>
+    <string name="expenses_net_amount_label">Netto bedrag (excl. BTW) *</string>
+    <string name="expenses_vat_rate_label">BTW-tarief (%)</string>
+    <string name="expenses_receipt_ref_label">Bon- / factuurref.</string>
+    <string name="expenses_notes_label">Notities</string>
+    <string name="expenses_preview_summary">BTW: %1$s • Bruto: %2$s</string>
+    <string name="expenses_filter_all">Alle</string>
+    <string name="expenses_save">Uitgave opslaan</string>
+    <string name="expenses_delete_title">Uitgave verwijderen</string>
+    <string name="expenses_delete_confirm">Uitgave van %1$s (%2$s) verwijderen?</string>
+    <string name="expenses_cat_software">Software</string>
+    <string name="expenses_cat_hosting">Hosting</string>
+    <string name="expenses_cat_office">Kantoor</string>
+    <string name="expenses_cat_travel">Reizen</string>
+    <string name="expenses_cat_marketing">Marketing</string>
+    <string name="expenses_cat_professional">Advies</string>
+    <string name="expenses_cat_inventory">Voorraad</string>
+    <string name="expenses_cat_other">Overig</string>
+
+    <!-- Creditnota\'s & Dupliceren -->
+    <string name="credit_note_details_title">Creditnotadetails</string>
+    <string name="action_duplicate_invoice">Dupliceren</string>
+    <string name="action_issue_credit_note">Creditnota</string>
+    <string name="credit_note_confirm_title">Creditnota aanmaken</string>
+    <string name="credit_note_confirm_body">Wil je een creditnota aanmaken voor factuur %1$s (%2$s)? Dit verlaagt de verschuldigde BTW in je kwartaaloverzicht.</string>
+    <string name="credit_note_confirm_action">Creditnota maken</string>
+    <string name="action_share_receipt">Deel overzicht</string>
+    <string name="action_ai_comm">AI klantbericht &amp; herinnering</string>
+    <string name="delete_invoice_title">Factuur verwijderen</string>
+    <string name="delete_invoice_body">Weet je zeker dat je factuur %1$s wilt verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
+
+    <!-- BTW-dialoog uitbreidingen -->
+    <string name="vat_output_label">Verschuldigde BTW</string>
+    <string name="vat_input_label">Voorbelasting (aftrekbaar)</string>
+    <string name="vat_net_due_label">Te betalen BTW</string>
+    <string name="vat_net_reclaim_label">Terug te vorderen BTW</string>
+    <string name="vat_invoices_paid_label">Facturen / Betaald</string>
+    <string name="vat_credit_expenses_meta">%1$d creditnota\'s • %2$d uitgaven</string>
+    <string name="vat_breakdown_note">Exclusief concepten en offertes. Inclusief creditnota\'s en voorbelasting uit uitgaven.</string>
+    <string name="vat_col_rate">Tarief</string>
+    <string name="vat_col_net">Netto</string>
+    <string name="vat_col_vat">BTW</string>
+
+    <!-- Back-up & Eigen Logo -->
+    <string name="settings_branding_backup_title">PDF-branding &amp; lokale back-up</string>
+    <string name="settings_logo_title">Eigen bedrijfslogo</string>
+    <string name="settings_logo_subtitle">Wordt weergegeven op geëxporteerde A4 PDF-facturen en creditnota\'s</string>
+    <string name="settings_logo_upload">Logo kiezen</string>
+    <string name="settings_logo_replace">Logo wijzigen</string>
+    <string name="settings_logo_remove">Verwijderen</string>
+    <string name="settings_logo_saved">Bedrijfslogo opgeslagen voor PDF-facturen.</string>
+    <string name="settings_logo_removed">Bedrijfslogo verwijderd.</string>
+    <string name="settings_logo_error">Kan logo niet opslaan: %1$s</string>
+    <string name="settings_backup_title">Versleutelde lokale back-up</string>
+    <string name="settings_backup_subtitle">Met wachtzin beveiligd AES-256-GCM JSON-bestand op jouw gekozen locatie. Geen cloud-login nodig.</string>
+    <string name="settings_backup_export">Exporteer back-up</string>
+    <string name="settings_backup_restore">Herstel back-up</string>
+    <string name="settings_backup_export_dialog_title">Back-up versleutelen &amp; exporteren</string>
+    <string name="settings_backup_restore_dialog_title">Versleutelde back-up herstellen</string>
+    <string name="settings_backup_passphrase_hint">Wachtzin (min. 6 tekens)</string>
+    <string name="settings_backup_passphrase_error">Voer minimaal 6 tekens in.</string>
+    <string name="settings_backup_export_success">Versleutelde back-up opgeslagen (%1$d facturen, %2$d uitgaven, %3$d klanten).</string>
+    <string name="settings_backup_restore_success">%1$d facturen, %2$d uitgaven en %3$d klanten hersteld.</string>
+    <string name="settings_backup_error">Back-up mislukt: %1$s</string>
+    <string name="settings_local_storage_title">Lokaal-eerst opslag</string>
+    <string name="settings_local_storage_badge">Privé</string>
+    <string name="settings_local_storage_desc">Alle facturen, uitgaven, klanten en uitbetalingen worden privé op dit apparaat opgeslagen. Gebruik Versleutelde lokale back-up hierboven voor veilige kopieën.</string>
+    <string name="settings_save_changes">Wijzigingen opslaan</string>
+    <string name="settings_saved_title">Instellingen opgeslagen</string>
+    <string name="settings_ok">OK</string>
+    <string name="settings_merchant_org">Bedrijfsgegevens</string>
+    <string name="settings_settlement_bank">Uitbetalingsrekening</string>
+    <string name="settings_compliance_title">Compliance &amp; beleid</string>
+
+    <!-- Overzicht & Abonnementen vertalingen -->
+    <string name="dashboard_cash_flow_health">Cashflow-gezondheid</string>
+    <string name="dashboard_stat_collected">Geïnde omzet</string>
+    <string name="dashboard_stat_outstanding">Openstaand saldo</string>
+    <string name="dashboard_stat_mrr">Maandelijkse MRR</string>
+    <string name="dashboard_stat_overdue">Achterstallig saldo</string>
+    <string name="dashboard_client_stores">Klantwinkels &amp; accounts</string>
+    <string name="dashboard_client_stores_sub">Selecteer een winkel voor factuuroverzicht, contacten &amp; abonnementen</string>
+    <string name="dashboard_all_stores">Alle winkels (%1$d)</string>
+    <string name="dashboard_active_subs">Actieve abonnementen</string>
+    <string name="dashboard_view_all">Bekijk alle (%1$d)</string>
+    <string name="dashboard_recent_invoices">Recente facturen</string>
+    <string name="dashboard_see_all">Alles bekijken (%1$d)</string>
+    <string name="dashboard_bill_now">Nu factureren</string>
+    <string name="dashboard_retainers_btn">Abonnementen</string>
+    <string name="dashboard_store_btn">Winkel</string>
+    <string name="dashboard_owner_payouts_title">Uitbetalingen &amp; afwikkeling</string>
+    <string name="dashboard_owner_payouts_sub">Overboeking via Wero (EPI) &amp; SEPA Instant</string>
+    <string name="dashboard_available_withdrawal">BESCHIKBAAR VOOR OPNAME</string>
+    <string name="dashboard_withdraw_wero">Opnemen via Wero</string>
+    <string name="dashboard_view_payouts">Uitbetalingen</string>
+    <string name="dashboard_paid_label">Betaald: %1$s</string>
+    <string name="dashboard_pending_label">Openstaand: %1$s</string>
+    <string name="dashboard_overdue_label">Vervallen: %1$s</string>
+
+    <string name="subs_empty_title">Nog geen terugkerende abonnementen ingesteld</string>
+    <string name="subs_add_prompt">+ Abonnement toevoegen</string>
+    <string name="subs_new_fab">Nieuw abonnement</string>
+    <string name="subs_next_billing">Volgende factuur: %1$s</string>
+    <string name="subs_save">Abonnement opslaan</string>
+    <string name="subs_new_dialog_title">Nieuw abonnement</string>
+    <string name="subs_edit_dialog_title">Abonnement bewerken</string>
+
+    <!-- Biometrisch slot -->
+    <string name="lock_title">Oistars Billings vergrendeld</string>
+    <string name="lock_subtitle">Verifieer je identiteit voor toegang tot facturen, klanten en uitbetalingen van %1$s.</string>
+    <string name="lock_button">Ontgrendel met biometrie</string>
+
+    <!-- Live uitbetalingsmodus -->
+    <string name="payout_mode_title">Live uitbetalingsmodus</string>
+    <string name="payout_mode_badge_live_ready">LIVE</string>
+    <string name="payout_mode_badge_live_pending">LIVE INSTELLEN</string>
+    <string name="payout_mode_badge_ledger">LOGBOEK</string>
+    <string name="payout_mode_desc_live">Stuurt uitbetalingen door naar echte bankkoppelingen zodra alle controles groen zijn.</string>
+    <string name="payout_mode_desc_ledger">Registreert uitbetalingen alleen lokaal. Er wordt geen geld overgemaakt.</string>
+    <string name="payout_mode_readiness_title">LIVE GEREEDHEIDSCONTROLE</string>
+    <string name="payout_check_iban_bic">Geldige IBAN (MOD-97-10) &amp; BIC</string>
+    <string name="payout_check_backend">Externe HTTPS-backend (%1$s)</string>
+    <string name="payout_check_live_rail">Stripe Live of ING Productie actief</string>
+    <string name="payout_check_auth">Geauthenticeerde backend-sessie</string>
+    <string name="payout_mode_blocked_notice">Live verzending is veilig geblokkeerd totdat alle bovenstaande controles groen zijn.</string>
+    <string name="payout_mode_check_readiness">Controleer live status</string>
+    <string name="payout_mode_confirm_title">Live uitbetalingsmodus inschakelen?</string>
+    <string name="payout_mode_confirm_body">Zodra gereed worden uitbetalingen in live modus direct naar echte Stripe- of ING Open Banking-rekeningen gestuurd en zijn ze niet altijd omkeerbaar. Je kunt altijd terugschakelen naar Logboekmodus.</string>
+    <string name="payout_mode_confirm_enable">Live modus aan</string>
 </resources>

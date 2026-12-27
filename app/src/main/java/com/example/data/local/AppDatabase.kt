@@ -17,9 +17,10 @@ import kotlinx.coroutines.CoroutineScope
         SubscriptionEntity::class,
         PaymentEntity::class,
         PayoutEntity::class,
-        Order::class
+        Order::class,
+        ExpenseEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(StringListConverter::class)
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun paymentDao(): PaymentDao
     abstract fun payoutDao(): PayoutDao
     abstract fun orderDao(): OrderDao
+    abstract fun expenseDao(): ExpenseDao
 
     companion object {
         @Volatile
@@ -72,12 +74,44 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensurePayoutsTableExists(db)
+                ensureOrdersTableExists(db)
+                ensureExpensesTableExists(db)
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
-            MIGRATION_4_5
+            MIGRATION_4_5,
+            MIGRATION_5_6
         )
+
+        private fun ensureExpensesTableExists(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `expenses` (
+                    `id` TEXT NOT NULL,
+                    `vendorName` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `netAmount` REAL NOT NULL,
+                    `vatRate` REAL NOT NULL,
+                    `vatAmount` REAL NOT NULL,
+                    `grossAmount` REAL NOT NULL,
+                    `currency` TEXT NOT NULL,
+                    `expenseDate` INTEGER NOT NULL,
+                    `receiptRef` TEXT NOT NULL,
+                    `notes` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+        }
 
         private fun ensurePayoutsTableExists(db: SupportSQLiteDatabase) {
             db.execSQL(

@@ -6,6 +6,7 @@ import android.util.Log
 import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
+import com.example.data.model.BusinessProfile
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -89,7 +90,7 @@ object IngBankHelpers {
         baseUrl.isNullOrBlank() || baseUrl.contains("sandbox", ignoreCase = true)
 
     fun normalizeIban(iban: String?): String =
-        (iban ?: "NL43INGB0006372146").replace(" ", "").uppercase(Locale.US)
+        (iban ?: "").replace(" ", "").uppercase(Locale.US)
 
     fun maskIban(iban: String?): String {
         val norm = normalizeIban(iban)
@@ -120,8 +121,8 @@ object IngBankHelpers {
 
 data class StripeExternalBankAccount(
     val id: String,
-    val bankName: String = "ING Bank N.V.",
-    val last4: String = "2146",
+    val bankName: String = "",
+    val last4: String = "",
     val currency: String = "EUR",
     val defaultForCurrency: Boolean = false,
     val status: String = "verified"
@@ -135,8 +136,8 @@ data class StripeLiveBalanceState(
     val payoutsEnabled: Boolean = false,
     val availableBalanceEur: Double = 0.0,
     val pendingBalanceEur: Double = 0.0,
-    val bankName: String = "ING Bank N.V.",
-    val ibanLast4: String = "2146",
+    val bankName: String = "",
+    val ibanLast4: String = "",
     val defaultBankAccountId: String? = null,
     val externalBanks: List<StripeExternalBankAccount> = emptyList(),
     val scheduleInterval: String = "manual",
@@ -182,9 +183,9 @@ data class IngLiveAccountState(
     val isConfigured: Boolean = false,
     val isSandbox: Boolean = true,
     val accountId: String? = null,
-    val iban: String = "NL43 INGB 0006 3721 46",
-    val bic: String = "INGBNL2A",
-    val bankName: String = "ING Bank N.V.",
+    val iban: String = "",
+    val bic: String = "",
+    val bankName: String = "",
     val currency: String = "EUR",
     val bookedBalanceEur: Double = 0.0,
     val availableBalanceEur: Double = 0.0,
@@ -222,10 +223,53 @@ data class SettlementWebhookEvent(
     val transactionRef: String,
     val amount: Double,
     val currency: String = "EUR",
-    val iban: String = "NL43 INGB 0006 3721 46",
+    val iban: String = "",
     val status: String = "SETTLED",
     val receivedAt: Long = System.currentTimeMillis()
 )
+
+data class PayoutModeReadiness(
+    val validIban: Boolean = false,
+    val validBic: Boolean = false,
+    val backendUrlConfigured: Boolean = false,
+    val authSessionReady: Boolean = false,
+    val stripeLiveReady: Boolean = false,
+    val ingLiveReady: Boolean = false,
+    val backendUrlLabel: String = ""
+) {
+    val hasLiveRail: Boolean get() = stripeLiveReady || ingLiveReady
+    val canDispatchLive: Boolean
+        get() = validIban && validBic && backendUrlConfigured && authSessionReady && hasLiveRail
+
+    companion object {
+        fun evaluate(
+            profile: BusinessProfile,
+            stripeState: StripeLiveBalanceState,
+            ingState: IngLiveAccountState,
+            backendBaseUrl: String = BuildConfig.BACKEND_BASE_URL,
+            hasAuthSession: Boolean = false,
+            stripePublishableKey: String? = null
+        ): PayoutModeReadiness {
+            val trimmedUrl = backendBaseUrl.trim()
+            val isRemoteBackend = trimmedUrl.startsWith("https://", ignoreCase = true) ||
+                (trimmedUrl.startsWith("http://", ignoreCase = true) &&
+                    !trimmedUrl.contains("10.0.2.2") &&
+                    !trimmedUrl.contains("localhost"))
+            val stripeLive = (stripeState.isConfigured && stripeState.isLiveMode) ||
+                StripeHelpers.isLivePublishableKey(stripePublishableKey)
+            val ingLive = ingState.isConfigured && !ingState.isSandbox
+            return PayoutModeReadiness(
+                validIban = BusinessProfile.isValidIbanFormat(profile.formattedIban),
+                validBic = BusinessProfile.isValidBicFormat(profile.normalizedBic),
+                backendUrlConfigured = isRemoteBackend,
+                authSessionReady = hasAuthSession,
+                stripeLiveReady = stripeLive,
+                ingLiveReady = ingLive,
+                backendUrlLabel = trimmedUrl.ifBlank { "Not set" }
+            )
+        }
+    }
+}
 
 /**
  * Firebase-authenticated payout and checkout settlement client.
@@ -238,6 +282,7 @@ class PayoutLiveService(
     private val backendBaseUrl: String = BuildConfig.BACKEND_BASE_URL.ifBlank { "http://10.0.2.2:5001" },
     private val ingApiBase: String = BuildConfig.ING_API_BASE_URL.ifBlank { DEFAULT_ING_API_BASE },
     private val stripePublishableKeyOverride: String? = null,
+    private val destinationProvider: () -> BusinessProfile = { BusinessProfile() },
     private val authTokenProvider: suspend () -> String? = {
         runCatching {
             FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
@@ -260,13 +305,42 @@ class PayoutLiveService(
     private val _gatewayStatus = MutableStateFlow(PayoutGatewayStatus())
     val gatewayStatus: StateFlow<PayoutGatewayStatus> = _gatewayStatus.asStateFlow()
 
+    private fun activeDestination(): BusinessProfile = destinationProvider()
+
+    private fun activeIbanFormatted(): String =
+        BuildConfig.ING_IBAN.takeIf { it.isNotBlank() }
+            ?.let { BusinessProfile.formatIbanDisplay(it) }
+            ?: activeDestination().formattedIban
+
+    private fun activeIbanNormalized(): String =
+        IngBankHelpers.normalizeIban(activeIbanFormatted())
+
+    private fun activeIbanLast4(): String =
+        activeIbanNormalized().takeLast(4)
+
+    fun syncDestinationFromProfile(profile: BusinessProfile) {
+        val last4 = profile.normalizedIban.takeLast(4)
+        _stripeBalanceState.value = _stripeBalanceState.value.copy(
+            bankName = if (!_stripeBalanceState.value.isConfigured) profile.bankName else _stripeBalanceState.value.bankName,
+            ibanLast4 = if (!_stripeBalanceState.value.isConfigured) last4 else _stripeBalanceState.value.ibanLast4
+        )
+        _ingAccountState.value = _ingAccountState.value.copy(
+            iban = if (!_ingAccountState.value.isConfigured) profile.formattedIban else _ingAccountState.value.iban,
+            bic = if (!_ingAccountState.value.isConfigured) profile.normalizedBic else _ingAccountState.value.bic,
+            bankName = if (!_ingAccountState.value.isConfigured) profile.bankName else _ingAccountState.value.bankName
+        )
+    }
+
     private val _stripeBalanceState = MutableStateFlow(
         run {
             val pubKey = configuredPublishableKey()
             val liveMode = StripeHelpers.isLivePublishableKey(pubKey)
+            val dest = activeDestination()
             StripeLiveBalanceState(
                 isConfigured = false,
                 isLiveMode = liveMode,
+                bankName = dest.bankName,
+                ibanLast4 = dest.normalizedIban.takeLast(4),
                 destinationLabel = configuredStripeDestinationLabel(),
                 publishableKeyConfigured = pubKey != null,
                 maskedPublishableKey = StripeHelpers.maskPublishableKey(pubKey)
@@ -279,11 +353,16 @@ class PayoutLiveService(
     val stripePublishableState: StateFlow<StripePublishableConfigState> = _stripePublishableState.asStateFlow()
 
     private val _ingAccountState = MutableStateFlow(
-        IngLiveAccountState(
-            isConfigured = false,
-            isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
-            iban = BuildConfig.ING_IBAN.ifBlank { "NL43INGB0006372146" }
-        )
+        run {
+            val dest = activeDestination()
+            IngLiveAccountState(
+                isConfigured = false,
+                isSandbox = IngBankHelpers.isSandboxUrl(ingApiBase),
+                iban = activeIbanFormatted(),
+                bic = dest.normalizedBic,
+                bankName = dest.bankName
+            )
+        }
     )
     val ingAccountState: StateFlow<IngLiveAccountState> = _ingAccountState.asStateFlow()
 
@@ -401,9 +480,9 @@ class PayoutLiveService(
                             fee = fee,
                             netAmount = (data["netAmount"] as? Number)?.toDouble() ?: (amount - fee),
                             status = data["status"] as? String ?: PayoutStatus.COMPLETED.name,
-                            destinationBank = data["destinationBank"] as? String ?: "ING Bank N.V.",
-                            destinationIban = data["destinationIban"] as? String ?: "NL43 INGB 0006 3721 46",
-                            destinationBic = data["destinationBic"] as? String ?: "INGBNL2A",
+                            destinationBank = data["destinationBank"] as? String ?: activeDestination().bankName,
+                            destinationIban = data["destinationIban"] as? String ?: activeDestination().formattedIban,
+                            destinationBic = data["destinationBic"] as? String ?: activeDestination().normalizedBic,
                             payoutSpeed = speed,
                             reference = data["reference"] as? String ?: "Owner Settlement",
                             initiatedAt = (data["initiatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
@@ -452,7 +531,7 @@ class PayoutLiveService(
                             transactionRef = data["transactionRef"] as? String ?: doc.id,
                             amount = (data["amount"] as? Number)?.toDouble() ?: 0.0,
                             currency = data["currency"] as? String ?: "EUR",
-                            iban = data["iban"] as? String ?: IngBankHelpers.maskIban("NL43INGB0006372146"),
+                            iban = data["iban"] as? String ?: IngBankHelpers.maskIban(activeIbanNormalized()),
                             status = data["status"] as? String ?: "SETTLED",
                             receivedAt = (data["receivedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
                         )
@@ -511,11 +590,12 @@ class PayoutLiveService(
             val existing = col.limit(1).get().await()
             if (existing.isEmpty) {
                 val now = System.currentTimeMillis()
-                val masked = IngBankHelpers.maskIban("NL43INGB0006372146")
+                val destIban = activeIbanNormalized()
+                val masked = IngBankHelpers.maskIban(destIban)
                 col.document("WHK-INIT-01").set(
                     mapOf(
                         "provider" to "WERO_EPI_LIVE",
-                        "transactionRef" to "WERO-HANDSHAKE-NL43",
+                        "transactionRef" to "WERO-HANDSHAKE-${destIban.take(4).ifBlank { "SEPA" }}",
                         "amount" to 2450.0,
                         "currency" to "EUR",
                         "iban" to masked,
@@ -613,8 +693,8 @@ class PayoutLiveService(
                     payoutsEnabled = backendJson.optBoolean("payoutsEnabled", true),
                     availableBalanceEur = backendJson.optDouble("availableEur", 0.0),
                     pendingBalanceEur = backendJson.optDouble("pendingEur", 0.0),
-                    bankName = backendJson.optString("bankName", "ING Bank N.V."),
-                    ibanLast4 = backendJson.optString("ibanLast4", "2146"),
+                    bankName = backendJson.optString("bankName", activeDestination().bankName),
+                    ibanLast4 = backendJson.optString("ibanLast4", activeIbanLast4()),
                     defaultBankAccountId = defaultBankId,
                     externalBanks = extBanks,
                     scheduleInterval = backendJson.optString("scheduleInterval", "manual"),
@@ -710,9 +790,9 @@ class PayoutLiveService(
             fee = o.optDouble("fee", template?.fee ?: 0.0),
             netAmount = o.optDouble("netAmount", template?.netAmount ?: o.optDouble("amount", 0.0)),
             status = o.optString("status", template?.status ?: PayoutStatus.PROCESSING.name),
-            destinationBank = o.optString("destinationBank", template?.destinationBank ?: "ING Bank N.V."),
-            destinationIban = o.optString("destinationIban", template?.destinationIban ?: "NL43 INGB 0006 3721 46"),
-            destinationBic = o.optString("destinationBic", template?.destinationBic ?: "INGBNL2A"),
+            destinationBank = o.optString("destinationBank", template?.destinationBank ?: activeDestination().bankName),
+            destinationIban = o.optString("destinationIban", template?.destinationIban ?: activeDestination().formattedIban),
+            destinationBic = o.optString("destinationBic", template?.destinationBic ?: activeDestination().normalizedBic),
             payoutSpeed = o.optString("payoutSpeed", template?.payoutSpeed ?: PayoutSpeed.STRIPE_INSTANT.name),
             reference = o.optString("reference", template?.reference ?: "Stripe Live Payout"),
             initiatedAt = o.optLong("initiatedAt", template?.initiatedAt ?: now),
@@ -747,8 +827,8 @@ class PayoutLiveService(
             list.add(
                 StripeExternalBankAccount(
                     id = id,
-                    bankName = b.optString("bankName", "").ifBlank { b.optString("bank_name", "ING Bank N.V.") },
-                    last4 = b.optString("last4", "2146"),
+                    bankName = b.optString("bankName", "").ifBlank { b.optString("bank_name", activeDestination().bankName) },
+                    last4 = b.optString("last4", activeIbanLast4()),
                     currency = b.optString("currency", "eur").uppercase(Locale.US),
                     defaultForCurrency = b.optBoolean("defaultForCurrency", b.optBoolean("default_for_currency", false)),
                     status = b.optString("status", "verified")
@@ -792,7 +872,8 @@ class PayoutLiveService(
     suspend fun fetchLiveIngAccountBalance(userId: String): Result<IngLiveAccountState> =
         withContext(Dispatchers.IO) {
             val startedAt = System.currentTimeMillis()
-            val configuredIban = BuildConfig.ING_IBAN.ifBlank { "NL43INGB0006372146" }
+            val configuredIban = activeIbanFormatted()
+            val dest = activeDestination()
 
             return@withContext try {
                 val req = authorizedRequestBuilder("/api/ing/accounts")
@@ -837,8 +918,8 @@ class PayoutLiveService(
                     isSandbox = isSandbox,
                     accountId = backendJson.optString("accountId", "").ifBlank { null },
                     iban = backendJson.optString("iban", configuredIban),
-                    bic = backendJson.optString("bic", "INGBNL2A"),
-                    bankName = backendJson.optString("bankName", "ING Bank N.V."),
+                    bic = backendJson.optString("bic", dest.normalizedBic),
+                    bankName = backendJson.optString("bankName", dest.bankName),
                     currency = backendJson.optString("currency", "EUR"),
                     bookedBalanceEur = backendJson.optDouble("bookedBalanceEur", 0.0),
                     availableBalanceEur = backendJson.optDouble("availableBalanceEur", 0.0),
@@ -1123,7 +1204,7 @@ class PayoutLiveService(
                         "transactionRef" to (targetStripeId ?: payoutId),
                         "amount" to 0.0,
                         "currency" to "EUR",
-                        "iban" to IngBankHelpers.maskIban("NL43INGB0006372146"),
+                        "iban" to IngBankHelpers.maskIban(activeIbanNormalized()),
                         "status" to "CANCELLED",
                         "receivedAt" to System.currentTimeMillis()
                     )
@@ -1428,7 +1509,7 @@ class PayoutLiveService(
                         "transactionRef" to paymentIntentId,
                         "amount" to amount,
                         "currency" to currency.uppercase(Locale.US),
-                        "iban" to IngBankHelpers.maskIban("NL43INGB0006372146"),
+                        "iban" to IngBankHelpers.maskIban(activeIbanNormalized()),
                         "status" to "SETTLED",
                         "reference" to reference,
                         "receivedAt" to now

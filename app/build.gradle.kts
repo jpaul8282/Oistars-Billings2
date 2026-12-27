@@ -22,8 +22,8 @@ android {
     applicationId = "com.oistars.billings"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "11.0"
+    versionCode = 12
+    versionName = "12.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -131,9 +131,9 @@ dependencies {
   // implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
+  // implementation(libs.androidx.credentials)
+  // implementation(libs.androidx.credentials.play.services)
+  // implementation(libs.googleid)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
@@ -142,6 +142,7 @@ dependencies {
   implementation(libs.androidx.biometric)
   implementation(libs.zxing.core)
   implementation(libs.stripe.android)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.retrofit)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)

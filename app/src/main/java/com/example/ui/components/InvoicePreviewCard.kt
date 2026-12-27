@@ -132,6 +132,7 @@ fun InvoicePreviewCard(
             InvoiceStatus.OVERDUE -> StatusOverdueDark to StatusOverdueDark.copy(alpha = 0.20f)
             InvoiceStatus.DRAFT -> StatusDraftDark to StatusDraftDark.copy(alpha = 0.18f)
             InvoiceStatus.QUOTE -> Color(0xFF93C5FD) to OceanBlue.copy(alpha = 0.22f)
+            InvoiceStatus.CREDIT_NOTE -> Color(0xFFC4B5FD) to Color(0xFF7C3AED).copy(alpha = 0.24f)
         }
     } else {
         when (invoice.invoiceStatus) {
@@ -140,6 +141,7 @@ fun InvoicePreviewCard(
             InvoiceStatus.OVERDUE -> StatusOverdue to StatusOverdueBg
             InvoiceStatus.DRAFT -> StatusDraft to StatusDraftBg
             InvoiceStatus.QUOTE -> OceanBlue to OceanBlue.copy(alpha = 0.12f)
+            InvoiceStatus.CREDIT_NOTE -> Color(0xFF6D28D9) to Color(0xFFEDE9FE)
         }
     }
 
@@ -490,7 +492,12 @@ fun InvoicePreviewCard(
                                 Text("Export PDF", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = OceanBlue)
                             }
 
-                            if (invoice.invoiceStatus != InvoiceStatus.PAID && onMarkAsPaid != null) {
+                            if (invoice.invoiceStatus != InvoiceStatus.PAID &&
+                                invoice.invoiceStatus != InvoiceStatus.DRAFT &&
+                                invoice.invoiceStatus != InvoiceStatus.QUOTE &&
+                                invoice.invoiceStatus != InvoiceStatus.CREDIT_NOTE &&
+                                onMarkAsPaid != null
+                            ) {
                                 Button(
                                     onClick = onMarkAsPaid,
                                     modifier = Modifier.weight(1f),

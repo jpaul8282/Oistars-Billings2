@@ -13,6 +13,9 @@ interface ClientDao {
     @Query("SELECT * FROM clients ORDER BY name ASC")
     fun getAllClients(): Flow<List<ClientEntity>>
 
+    @Query("SELECT * FROM clients ORDER BY name ASC")
+    suspend fun getAllClientsOnce(): List<ClientEntity>
+
     @Query("SELECT * FROM clients WHERE id = :clientId LIMIT 1")
     suspend fun getClientById(clientId: String): ClientEntity?
 
@@ -36,6 +39,9 @@ interface ClientDao {
 interface InvoiceDao {
     @Query("SELECT * FROM invoices ORDER BY issueDate DESC, createdAt DESC")
     fun getAllInvoices(): Flow<List<InvoiceEntity>>
+
+    @Query("SELECT * FROM invoices ORDER BY issueDate DESC, createdAt DESC")
+    suspend fun getAllInvoicesOnce(): List<InvoiceEntity>
 
     @Query("SELECT * FROM invoices WHERE clientId = :clientId ORDER BY issueDate DESC")
     fun getInvoicesForClient(clientId: String): Flow<List<InvoiceEntity>>
@@ -67,6 +73,9 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions ORDER BY nextBillingDate ASC")
     fun getAllSubscriptions(): Flow<List<SubscriptionEntity>>
 
+    @Query("SELECT * FROM subscriptions ORDER BY nextBillingDate ASC")
+    suspend fun getAllSubscriptionsOnce(): List<SubscriptionEntity>
+
     @Query("SELECT * FROM subscriptions WHERE clientId = :clientId")
     fun getSubscriptionsForClient(clientId: String): Flow<List<SubscriptionEntity>>
 
@@ -90,6 +99,9 @@ interface SubscriptionDao {
 interface PaymentDao {
     @Query("SELECT * FROM payments ORDER BY paymentDate DESC")
     fun getAllPayments(): Flow<List<PaymentEntity>>
+
+    @Query("SELECT * FROM payments ORDER BY paymentDate DESC")
+    suspend fun getAllPaymentsOnce(): List<PaymentEntity>
 
     @Query("SELECT * FROM payments WHERE invoiceId = :invoiceId ORDER BY paymentDate DESC")
     fun getPaymentsForInvoice(invoiceId: String): Flow<List<PaymentEntity>>
@@ -130,6 +142,36 @@ interface PayoutDao {
     @Query("UPDATE payouts SET status = :status WHERE id = :id")
     suspend fun updatePayoutStatus(id: String, status: String)
 
+    @Query("SELECT * FROM payouts ORDER BY initiatedAt DESC")
+    suspend fun getAllPayoutsOnce(): List<PayoutEntity>
+
     @Query("DELETE FROM payouts WHERE id = :id")
     suspend fun deletePayoutById(id: String)
+}
+
+@Dao
+interface ExpenseDao {
+    @Query("SELECT * FROM expenses ORDER BY expenseDate DESC, createdAt DESC")
+    fun getAllExpenses(): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses ORDER BY expenseDate DESC, createdAt DESC")
+    suspend fun getAllExpensesOnce(): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
+    suspend fun getExpenseById(id: String): ExpenseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpense(expense: ExpenseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpenses(expenses: List<ExpenseEntity>)
+
+    @Update
+    suspend fun updateExpense(expense: ExpenseEntity)
+
+    @Delete
+    suspend fun deleteExpense(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteExpenseById(id: String)
 }

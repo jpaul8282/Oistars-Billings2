@@ -23,7 +23,9 @@ data class BusinessProfile(
     val appLanguage: String = DEFAULT_APP_LANGUAGE,
     val spatialEnabled: Boolean = true,
     val spatialIntensity: Float = DEFAULT_SPATIAL_INTENSITY,
-    val spatialAmbientGrid: Boolean = true
+    val spatialAmbientGrid: Boolean = true,
+    val logoPath: String = "",
+    val livePayoutMode: Boolean = false
 ) {
     val normalizedIban: String
         get() = ibanNumber.replace(Regex("\\s+"), "").uppercase()
@@ -81,7 +83,31 @@ data class BusinessProfile(
 
         fun isValidIbanFormat(rawIban: String): Boolean {
             val clean = rawIban.replace(Regex("\\s+"), "").uppercase()
-            return IBAN_REGEX.matches(clean)
+            if (!IBAN_REGEX.matches(clean)) return false
+            return isValidIbanChecksum(clean)
+        }
+
+        /**
+         * Verifies the ISO 13616 MOD-97-10 check digits (remainder must equal 1).
+         * Computes remainder incrementally to avoid numeric overflow on long IBANs.
+         */
+        fun isValidIbanChecksum(rawIban: String): Boolean {
+            val clean = rawIban.replace(Regex("\\s+"), "").uppercase()
+            if (!IBAN_REGEX.matches(clean)) return false
+            val rearranged = clean.substring(4) + clean.substring(0, 4)
+            var remainder = 0
+            for (ch in rearranged) {
+                when (ch) {
+                    in '0'..'9' -> remainder = (remainder * 10 + (ch - '0')) % 97
+                    in 'A'..'Z' -> {
+                        val value = ch - 'A' + 10
+                        remainder = (remainder * 10 + (value / 10)) % 97
+                        remainder = (remainder * 10 + (value % 10)) % 97
+                    }
+                    else -> return false
+                }
+            }
+            return remainder == 1
         }
 
         fun isValidBicFormat(rawBic: String): Boolean {

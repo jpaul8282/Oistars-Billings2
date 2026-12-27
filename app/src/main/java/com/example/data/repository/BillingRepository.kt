@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.AppDatabase
 import com.example.data.local.ClientEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.PaymentEntity
 import com.example.data.local.PayoutEntity
@@ -18,6 +19,7 @@ class BillingRepository(private val database: AppDatabase) {
     private val subscriptionDao = database.subscriptionDao()
     private val paymentDao = database.paymentDao()
     private val payoutDao = database.payoutDao()
+    private val expenseDao = database.expenseDao()
 
     // --- Clients ---
     val allClients: Flow<List<ClientEntity>> = clientDao.getAllClients()
@@ -204,6 +206,21 @@ class BillingRepository(private val database: AppDatabase) {
 
     suspend fun deletePayout(payout: PayoutEntity) {
         payoutDao.deletePayout(payout)
+    }
+
+    // --- Expenses (input VAT / voorbelasting) ---
+    val allExpenses: Flow<List<ExpenseEntity>> = expenseDao.getAllExpenses()
+
+    suspend fun saveExpense(expense: ExpenseEntity) {
+        expenseDao.insertExpense(expense)
+    }
+
+    suspend fun updateExpense(expense: ExpenseEntity) {
+        expenseDao.updateExpense(expense)
+    }
+
+    suspend fun deleteExpense(expense: ExpenseEntity) {
+        expenseDao.deleteExpense(expense)
     }
 
     private fun encryptPayoutFields(payout: PayoutEntity): PayoutEntity =

@@ -9,6 +9,7 @@ import com.example.data.model.CartItem
 import com.example.data.model.Order
 import com.example.data.model.Product
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.oistars.billings.R
@@ -29,6 +30,12 @@ class CommerceRepository(
 ) {
     // --- Products ---
     fun observeProducts(): Flow<List<Product>> = callbackFlow {
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        if (uid.isNullOrBlank()) {
+            trySend(Product.defaultCatalog())
+            awaitClose { }
+            return@callbackFlow
+        }
         val collectionRef = db.collection("products")
         val listener = collectionRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
@@ -51,6 +58,10 @@ class CommerceRepository(
     }
 
     suspend fun seedDefaultProductsIfEmpty(): Result<Unit> {
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        if (uid.isNullOrBlank()) {
+            return Result.success(Unit)
+        }
         return try {
             val snapshot = db.collection("products").limit(1).get().await()
             if (snapshot.isEmpty) {

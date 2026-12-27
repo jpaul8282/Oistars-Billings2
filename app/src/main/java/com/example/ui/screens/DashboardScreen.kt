@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ClientEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.SubscriptionEntity
@@ -145,7 +146,10 @@ fun DashboardScreen(
     onPayInvoiceWithStripe: ((InvoiceEntity) -> Unit)? = null,
     businessProfile: BusinessProfile = BusinessProfile(),
     payouts: List<PayoutEntity> = emptyList(),
+    expenses: List<ExpenseEntity> = emptyList(),
     onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null,
+    onDuplicateInvoice: ((InvoiceEntity) -> Unit)? = null,
+    onCreateCreditNote: ((InvoiceEntity) -> Unit)? = null,
     onOpenSpatialStudio: (() -> Unit)? = null
 ) {
     var showQuickCreateDialog by remember { mutableStateOf(false) }
@@ -347,12 +351,12 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Owner Payouts & Settlement",
+                                    text = stringResource(R.string.dashboard_owner_payouts_title),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = "Bankwire via Wero (EPI) & SEPA Instant",
+                                    text = stringResource(R.string.dashboard_owner_payouts_sub),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -396,7 +400,7 @@ fun DashboardScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "AVAILABLE FOR WITHDRAWAL",
+                                    text = stringResource(R.string.dashboard_available_withdrawal),
                                     color = Color.White.copy(alpha = 0.7f),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -505,7 +509,7 @@ fun DashboardScreen(
                             ) {
                                 Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Withdraw via Wero", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(stringResource(R.string.dashboard_withdraw_wero), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
 
                             OutlinedButton(
@@ -515,7 +519,7 @@ fun DashboardScreen(
                                     .weight(0.9f)
                                     .testTag("btn_dashboard_payout_history")
                             ) {
-                                Text("View Payouts", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(stringResource(R.string.dashboard_view_payouts), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             }
                         }
                     }
@@ -555,7 +559,7 @@ fun DashboardScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "Cash Flow Health",
+                        text = stringResource(R.string.dashboard_cash_flow_health),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -604,17 +608,17 @@ fun DashboardScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(StatusPaid))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Paid: ${Formatters.formatCurrency(metrics.totalPaid)}", fontSize = 11.sp)
+                            Text(stringResource(R.string.dashboard_paid_label, Formatters.formatCurrency(metrics.totalPaid)), fontSize = 11.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(StatusPending))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Pending: ${Formatters.formatCurrency(metrics.totalOutstanding - metrics.totalOverdue)}", fontSize = 11.sp)
+                            Text(stringResource(R.string.dashboard_pending_label, Formatters.formatCurrency(metrics.totalOutstanding - metrics.totalOverdue)), fontSize = 11.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(StatusOverdue))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Overdue: ${Formatters.formatCurrency(metrics.totalOverdue)}", fontSize = 11.sp, color = StatusOverdue)
+                            Text(stringResource(R.string.dashboard_overdue_label, Formatters.formatCurrency(metrics.totalOverdue)), fontSize = 11.sp, color = StatusOverdue)
                         }
                     }
                 }
@@ -629,7 +633,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricStatCard(
-                        title = "Revenue Collected",
+                        title = stringResource(R.string.dashboard_stat_collected),
                         amount = metrics.totalPaid,
                         icon = Icons.Default.CheckCircle,
                         iconColor = StatusPaid,
@@ -638,7 +642,7 @@ fun DashboardScreen(
                     )
 
                     MetricStatCard(
-                        title = "Outstanding Balance",
+                        title = stringResource(R.string.dashboard_stat_outstanding),
                         amount = metrics.totalOutstanding,
                         icon = Icons.Default.HourglassEmpty,
                         iconColor = StatusPending,
@@ -647,7 +651,7 @@ fun DashboardScreen(
                     )
 
                     MetricStatCard(
-                        title = "Monthly MRR",
+                        title = stringResource(R.string.dashboard_stat_mrr),
                         amount = metrics.monthlyRecurringRevenue,
                         icon = Icons.Default.Autorenew,
                         iconColor = OceanBlue,
@@ -656,7 +660,7 @@ fun DashboardScreen(
                     )
 
                     MetricStatCard(
-                        title = "Overdue Balances",
+                        title = stringResource(R.string.dashboard_stat_overdue),
                         amount = metrics.totalOverdue,
                         icon = Icons.Default.Warning,
                         iconColor = StatusOverdue,
@@ -670,7 +674,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricStatCard(
-                        title = "Revenue Collected",
+                        title = stringResource(R.string.dashboard_stat_collected),
                         amount = metrics.totalPaid,
                         icon = Icons.Default.CheckCircle,
                         iconColor = StatusPaid,
@@ -679,7 +683,7 @@ fun DashboardScreen(
                     )
 
                     MetricStatCard(
-                        title = "Outstanding Balance",
+                        title = stringResource(R.string.dashboard_stat_outstanding),
                         amount = metrics.totalOutstanding,
                         icon = Icons.Default.HourglassEmpty,
                         iconColor = StatusPending,
@@ -695,7 +699,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricStatCard(
-                        title = "Monthly MRR",
+                        title = stringResource(R.string.dashboard_stat_mrr),
                         amount = metrics.monthlyRecurringRevenue,
                         icon = Icons.Default.Autorenew,
                         iconColor = OceanBlue,
@@ -704,7 +708,7 @@ fun DashboardScreen(
                     )
 
                     MetricStatCard(
-                        title = "Overdue Balances",
+                        title = stringResource(R.string.dashboard_stat_overdue),
                         amount = metrics.totalOverdue,
                         icon = Icons.Default.Warning,
                         iconColor = StatusOverdue,
@@ -768,6 +772,7 @@ fun DashboardScreen(
                 invoices = recentInvoices,
                 orders = orders,
                 payouts = payouts,
+                expenses = expenses,
                 currency = businessProfile.currency,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -806,7 +811,7 @@ fun DashboardScreen(
                 ) {
                     Icon(Icons.Default.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Retainers", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_retainers_btn), fontSize = 12.sp)
                 }
 
                 if (onNavigateToStore != null) {
@@ -817,7 +822,7 @@ fun DashboardScreen(
                     ) {
                         Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Store", fontSize = 12.sp)
+                        Text(stringResource(R.string.dashboard_store_btn), fontSize = 12.sp)
                     }
                 }
             }
@@ -832,12 +837,12 @@ fun DashboardScreen(
             ) {
                 Column {
                     Text(
-                        text = "Client Stores & Accounts",
+                        text = stringResource(R.string.dashboard_client_stores),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Select any store to view billing ledger, contacts & retainers",
+                        text = stringResource(R.string.dashboard_client_stores_sub),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -846,7 +851,7 @@ fun DashboardScreen(
                     onClick = onNavigateToClients,
                     modifier = Modifier.testTag("dashboard_view_all_stores_btn")
                 ) {
-                    Text("All Stores (${clients.size})", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_all_stores, clients.size), fontSize = 12.sp)
                 }
             }
 
@@ -900,7 +905,7 @@ fun DashboardScreen(
             ) {
                 Column {
                     Text(
-                        text = "Active Subscriptions",
+                        text = stringResource(R.string.dashboard_active_subs),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -911,7 +916,7 @@ fun DashboardScreen(
                     )
                 }
                 TextButton(onClick = onNavigateToSubscriptions) {
-                    Text("View All (${activeSubscriptions.size})", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_view_all, activeSubscriptions.size), fontSize = 12.sp)
                 }
             }
 
@@ -987,7 +992,7 @@ fun DashboardScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text("Bill Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.dashboard_bill_now), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1003,12 +1008,12 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Recent Invoices",
+                    text = stringResource(R.string.dashboard_recent_invoices),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(onClick = onNavigateToInvoices) {
-                    Text("See All (${recentInvoices.size})", fontSize = 12.sp)
+                    Text(stringResource(R.string.dashboard_see_all, recentInvoices.size), fontSize = 12.sp)
                 }
             }
 
@@ -1120,6 +1125,18 @@ fun DashboardScreen(
             onConvertQuoteToInvoice = onConvertQuoteToInvoice?.let { handler ->
                 { quote ->
                     handler(quote)
+                    selectedInvoiceForDetail = null
+                }
+            },
+            onDuplicateInvoice = onDuplicateInvoice?.let { handler ->
+                { source ->
+                    handler(source)
+                    selectedInvoiceForDetail = null
+                }
+            },
+            onCreateCreditNote = onCreateCreditNote?.let { handler ->
+                { source ->
+                    handler(source)
                     selectedInvoiceForDetail = null
                 }
             }

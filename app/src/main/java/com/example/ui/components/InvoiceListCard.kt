@@ -160,7 +160,7 @@ fun InvoiceListItemCard(
                                 fontWeight = FontWeight.Medium
                             )
                         }
-                        invoice.balanceDue > 0 && invoice.invoiceStatus != InvoiceStatus.DRAFT -> {
+                        invoice.balanceDue > 0 && invoice.invoiceStatus != InvoiceStatus.DRAFT && invoice.invoiceStatus != InvoiceStatus.CREDIT_NOTE -> {
                             Text(
                                 text = stringResource(
                                     R.string.invoice_due_left,

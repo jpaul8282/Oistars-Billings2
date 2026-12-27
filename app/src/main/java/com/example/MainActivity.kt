@@ -105,8 +105,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.firebase.FirebaseAuthManager
-import com.example.data.firebase.FirestoreSyncManager
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.data.local.SecureFieldCipher
@@ -117,7 +115,6 @@ import com.example.ui.screens.ClientsScreen
 import com.example.ui.screens.CreateInvoiceSheet
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InvoicesScreen
-import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.OwnerPayoutScreen
 import com.example.ui.screens.SecurityOperationsScreen
 import com.example.ui.screens.SpatialOverviewScreen
@@ -130,10 +127,10 @@ import com.example.ui.theme.StatusOverdue
 import com.example.ui.viewmodel.ActiveStripePaymentSession
 import com.example.ui.viewmodel.BillingViewModel
 import com.example.util.AegisAuditPdfExporter
+import com.example.util.BillingReminderScheduler
 import com.example.util.BiometricAuthHelper
 import com.example.util.BiometricAvailability
 import com.example.util.OverdueReminderNotifier
-import com.google.firebase.auth.FirebaseAuth
 import com.oistars.billings.R
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
@@ -168,6 +165,8 @@ class MainActivity : FragmentActivity() {
         val initialSpatialEnabled = initialProfile.spatialEnabled
         val initialSpatialIntensity = initialProfile.spatialIntensity
         val initialSpatialAmbientGrid = initialProfile.spatialAmbientGrid
+
+        BillingReminderScheduler.scheduleDaily(applicationContext)
 
         enableEdgeToEdge()
         setContent {
@@ -271,68 +270,28 @@ fun AuthGatedBillingRoot(
     onToggleAmbientGrid: (Boolean) -> Unit = {},
     onPresentStripePaymentSheet: ((ActiveStripePaymentSession, (PaymentSheetResult) -> Unit) -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val activityContext = remember(context) {
-        var ctx: android.content.Context? = context
-        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
-            ctx = ctx.baseContext
-        }
-        ctx ?: context
-    }
-    val coroutineScope = rememberCoroutineScope()
-    val firebaseAuth = remember { FirebaseAuth.getInstance() }
-    val authManager = remember(context) { FirebaseAuthManager(context, firebaseAuth) }
-    var currentFirebaseUser by remember { mutableStateOf(firebaseAuth.currentUser) }
-
-    DisposableEffect(firebaseAuth) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentFirebaseUser = auth.currentUser
-        }
-        firebaseAuth.addAuthStateListener(listener)
-        onDispose { firebaseAuth.removeAuthStateListener(listener) }
-    }
-
-    LaunchedEffect(Unit) {
-        if (firebaseAuth.currentUser == null) {
-            authManager.attemptAutoSignIn(activityContext)
-        }
-    }
-
-    val signedInUser = currentFirebaseUser
-    if (signedInUser == null) {
-        LoginScreen(
-            onLoginSuccess = { _, _ ->
-                currentFirebaseUser = firebaseAuth.currentUser
-            },
-            modifier = Modifier.fillMaxSize()
+    val localUserId = "jurgen-westerveld"
+    key(localUserId) {
+        val userViewModel: BillingViewModel = viewModel(key = localUserId)
+        val profile by userViewModel.businessProfile.collectAsStateWithLifecycle()
+        MainBillingApp(
+            currentUserId = localUserId,
+            initialUserEmail = profile.billingOwnerEmail,
+            initialUserName = profile.billingOwnerName,
+            isDarkTheme = isDarkTheme,
+            onToggleDarkTheme = onToggleDarkTheme,
+            appLanguage = appLanguage,
+            onSelectLanguage = onSelectLanguage,
+            spatialEnabled = spatialEnabled,
+            spatialIntensity = spatialIntensity,
+            spatialAmbientGrid = spatialAmbientGrid,
+            onToggleSpatialEnabled = onToggleSpatialEnabled,
+            onChangeSpatialIntensity = onChangeSpatialIntensity,
+            onToggleAmbientGrid = onToggleAmbientGrid,
+            onSignOut = {},
+            viewModel = userViewModel,
+            onPresentStripePaymentSheet = onPresentStripePaymentSheet
         )
-    } else {
-        val uid = signedInUser.uid
-        key(uid) {
-            val userViewModel: BillingViewModel = viewModel(key = uid)
-            MainBillingApp(
-                currentUserId = uid,
-                initialUserEmail = signedInUser.email ?: "westerveldjp@gmail.com",
-                initialUserName = signedInUser.displayName ?: "Jurgen Paul Westerveld",
-                isDarkTheme = isDarkTheme,
-                onToggleDarkTheme = onToggleDarkTheme,
-                appLanguage = appLanguage,
-                onSelectLanguage = onSelectLanguage,
-                spatialEnabled = spatialEnabled,
-                spatialIntensity = spatialIntensity,
-                spatialAmbientGrid = spatialAmbientGrid,
-                onToggleSpatialEnabled = onToggleSpatialEnabled,
-                onChangeSpatialIntensity = onChangeSpatialIntensity,
-                onToggleAmbientGrid = onToggleAmbientGrid,
-                onSignOut = {
-                    coroutineScope.launch {
-                        authManager.signOut()
-                    }
-                },
-                viewModel = userViewModel,
-                onPresentStripePaymentSheet = onPresentStripePaymentSheet
-            )
-        }
     }
 }
 
@@ -366,7 +325,6 @@ fun MainBillingApp(
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
-    val firestoreSyncManager = remember { FirestoreSyncManager(context) }
     var syncStatusMessage by remember { mutableStateOf<String?>(null) }
     var isClientCloudSyncing by remember { mutableStateOf(false) }
 
@@ -383,9 +341,6 @@ fun MainBillingApp(
 
     LaunchedEffect(currentUserId) {
         aegisManager.authenticateSession(currentUserId, userName)
-        coroutineScope.launch(Dispatchers.IO) {
-            aegisManager.syncChainWithFirestore(currentUserId)
-        }
     }
 
     var isAppLocked by remember(currentUserId) { mutableStateOf(businessProfile.biometricLock) }
@@ -450,6 +405,7 @@ fun MainBillingApp(
     // Observe ViewModel Streams
     val metrics by viewModel.financialMetrics.collectAsStateWithLifecycle()
     val invoices by viewModel.allInvoices.collectAsStateWithLifecycle()
+    val expenses by viewModel.allExpenses.collectAsStateWithLifecycle()
     val clients by viewModel.allClients.collectAsStateWithLifecycle()
     val subscriptions by viewModel.allSubscriptions.collectAsStateWithLifecycle()
     val invoiceFilter by viewModel.invoiceStatusFilter.collectAsStateWithLifecycle()
@@ -460,6 +416,7 @@ fun MainBillingApp(
     val payoutGatewayStatus by viewModel.payoutGatewayStatus.collectAsStateWithLifecycle()
     val stripeBalanceState by viewModel.stripeBalanceState.collectAsStateWithLifecycle()
     val ingAccountState by viewModel.ingAccountState.collectAsStateWithLifecycle()
+    val payoutModeReadiness by viewModel.payoutModeReadiness.collectAsStateWithLifecycle()
     val settlementWebhooks by viewModel.settlementWebhooks.collectAsStateWithLifecycle()
     val autoPayoutRules by viewModel.autoPayoutRules.collectAsStateWithLifecycle()
     val isPayoutSyncing by viewModel.isPayoutSyncing.collectAsStateWithLifecycle()
@@ -500,9 +457,10 @@ fun MainBillingApp(
         }
     }
 
-    LaunchedEffect(invoices) {
+    LaunchedEffect(invoices, subscriptions) {
         OverdueReminderNotifier.ensureChannel(context)
         OverdueReminderNotifier.notifyOverdueIfNeeded(context, invoices, forceNotify = false)
+        OverdueReminderNotifier.notifyDueRetainersIfNeeded(context, subscriptions, forceNotify = false)
     }
 
     val triggerOverdueReminder: () -> Unit = {
@@ -617,13 +575,8 @@ fun MainBillingApp(
                 aegisManager.verifyAuditChain(currentUserId)
             },
             onAegisSyncCloud = {
-                coroutineScope.launch(Dispatchers.IO) {
-                    val result = aegisManager.syncChainWithFirestore(currentUserId)
-                    result.onSuccess { count ->
-                        snackbarHostState.showSnackbar("Aegis Merkle audit synced ($count blocks).")
-                    }.onFailure {
-                        snackbarHostState.showSnackbar("Cloud sync unavailable; local Merkle chain preserved.")
-                    }
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Local mode active: Aegis Merkle audit chain is stored securely on this device.")
                 }
             },
             onAegisExportAuditJson = {
@@ -686,12 +639,7 @@ fun MainBillingApp(
             ownerName = businessProfile.billingOwnerName,
             aegisDid = aegisState.profile?.did,
             errorMessage = lockErrorMessage,
-            onUnlock = { requestBiometricUnlock() },
-            onSignOut = {
-                aegisManager.recordSessionSignOut(currentUserId)
-                isAppLocked = false
-                onSignOut()
-            }
+            onUnlock = { requestBiometricUnlock() }
         )
         return
     }
@@ -987,7 +935,10 @@ fun MainBillingApp(
                         onPayInvoiceWithStripe = { viewModel.startInvoiceStripePayment(it) },
                         businessProfile = businessProfile,
                         payouts = payouts,
+                        expenses = expenses,
                         onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) },
+                        onDuplicateInvoice = { viewModel.duplicateInvoice(it) },
+                        onCreateCreditNote = { viewModel.createCreditNoteForInvoice(it) },
                         onOpenSpatialStudio = { showSpatialStudio = true }
                     )
                 }
@@ -1018,11 +969,16 @@ fun MainBillingApp(
                                 currency = currency
                             )
                         },
+                        expenses = expenses,
+                        onSaveExpense = { viewModel.saveExpense(it) },
+                        onDeleteExpense = { viewModel.deleteExpense(it) },
                         stripePublishableState = stripePublishableState,
                         onPayWithStripe = { viewModel.startInvoiceStripePayment(it) },
                         businessProfile = businessProfile,
                         onSendOverdueReminder = triggerOverdueReminder,
-                        onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) }
+                        onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) },
+                        onDuplicateInvoice = { viewModel.duplicateInvoice(it) },
+                        onCreateCreditNote = { viewModel.createCreditNoteForInvoice(it) }
                     )
                 }
 
@@ -1089,18 +1045,9 @@ fun MainBillingApp(
                             showCreateInvoiceSheet = true
                         },
                         onSyncCloudClients = {
+                            syncStatusMessage = "Saved locally on this device (Google Sign-In removed)."
                             coroutineScope.launch {
-                                isClientCloudSyncing = true
-                                syncStatusMessage = "Syncing ${clients.size} clients with Cloud Firestore..."
-                                val res = firestoreSyncManager.syncClientsToCloud(currentUserId, clients, invoices)
-                                isClientCloudSyncing = false
-                                res.onSuccess {
-                                    syncStatusMessage = "Synced ${clients.size} clients with Cloud Firestore"
-                                    snackbarHostState.showSnackbar("Clients synced to Cloud Firestore")
-                                }.onFailure { err ->
-                                    syncStatusMessage = "Sync error: ${err.localizedMessage ?: "Network error"}"
-                                    snackbarHostState.showSnackbar("Client sync failed: ${err.localizedMessage ?: "Error"}")
-                                }
+                                snackbarHostState.showSnackbar("Cloud sync requires sign-in. Client records are saved locally.")
                             }
                         },
                         cloudSyncStatusMessage = syncStatusMessage,
@@ -1150,16 +1097,9 @@ fun MainBillingApp(
                         onCancelPayout = { viewModel.cancelPayout(it) },
                         onDeletePayout = { viewModel.deletePayout(it) },
                         onSyncPayouts = {
+                            syncStatusMessage = "Saved locally on this device (Google Sign-In removed)."
                             coroutineScope.launch {
-                                syncStatusMessage = "Syncing owner payouts with Firestore..."
-                                val res = firestoreSyncManager.syncPayoutsToCloud(currentUserId, payouts)
-                                res.onSuccess {
-                                    syncStatusMessage = "Synced $it payout records to Firestore!"
-                                    snackbarHostState.showSnackbar("Synced owner payouts to Cloud Firestore!")
-                                }.onFailure { e ->
-                                    syncStatusMessage = "Payout sync error: ${e.localizedMessage ?: "Network error"}"
-                                    snackbarHostState.showSnackbar("Payout sync failed: ${e.localizedMessage ?: "Error"}")
-                                }
+                                snackbarHostState.showSnackbar("Cloud sync requires sign-in. Payout records are saved locally.")
                             }
                         },
                         onRefreshLiveFeed = { viewModel.refreshLivePayoutFeed() },
@@ -1171,6 +1111,24 @@ fun MainBillingApp(
                         ownerName = businessProfile.billingOwnerName,
                         ownerEmail = businessProfile.billingOwnerEmail,
                         businessProfile = businessProfile,
+                        livePayoutMode = businessProfile.livePayoutMode,
+                        payoutModeReadiness = payoutModeReadiness,
+                        onToggleLivePayoutMode = { enabled ->
+                            val challengeOk = !enabled || !aegisState.requireChallengeForSensitiveActions ||
+                                aegisManager.verifySessionChallenge(currentUserId, "Enable Live Payout Mode").verified
+                            if (challengeOk) {
+                                viewModel.setLivePayoutMode(enabled)
+                                aegisManager.appendAuditBlock(
+                                    userId = currentUserId,
+                                    action = "PAYOUT_MODE_CHANGED",
+                                    summary = if (enabled) "Switched payouts to Live Payout Mode" else "Switched payouts to Ledger Mode"
+                                )
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Aegis device key challenge failed; mode unchanged.")
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1255,10 +1213,7 @@ fun MainBillingApp(
                             onSelectLanguage(lang)
                             viewModel.setAppLanguagePreference(lang)
                         },
-                        onLogout = {
-                            aegisManager.recordSessionSignOut(currentUserId)
-                            onSignOut()
-                        },
+                        onLogout = null,
                         onNavigateToPayouts = { currentDestination = NavigationDestination.PAYOUTS },
                         onNavigateToSecurityCenter = { showSecurityCenter = true },
                         spatialEnabled = spatialEnabled,
@@ -1269,20 +1224,19 @@ fun MainBillingApp(
                         onOpenSpatialStudio = { showSpatialStudio = true },
                         pendingSecurityAlertsCount = activeSecurityAlerts,
                         onSyncToCloud = {
+                            syncStatusMessage = "Saved locally on this device (Google Sign-In removed)."
                             coroutineScope.launch {
-                                syncStatusMessage = "Syncing local records with Firestore..."
-                                val payments = viewModel.allPayments.value
-                                val result = firestoreSyncManager.syncAllToCloud(currentUserId, clients, invoices, subscriptions, payments, payouts)
-                                result.onSuccess {
-                                    syncStatusMessage = "Synced ${clients.size} stores, ${invoices.size} invoices, ${subscriptions.size} retainers & ${payouts.size} payouts to Firestore!"
-                                    snackbarHostState.showSnackbar("Synced to Firestore successfully!")
-                                }.onFailure { e ->
-                                    syncStatusMessage = "Sync error: ${e.localizedMessage ?: "Network error"}"
-                                    snackbarHostState.showSnackbar("Sync failed: ${e.localizedMessage ?: "Error"}")
-                                }
+                                snackbarHostState.showSnackbar("Cloud sync requires sign-in. All records are saved locally.")
                             }
                         },
-                        syncStatusMessage = syncStatusMessage
+                        syncStatusMessage = syncStatusMessage,
+                        onUpdateLogoPath = { path -> viewModel.setBusinessLogoPath(path) },
+                        onExportEncryptedBackup = { uri, passphrase, onComplete ->
+                            viewModel.exportEncryptedBackup(uri, passphrase, onComplete)
+                        },
+                        onRestoreEncryptedBackup = { uri, passphrase, onComplete ->
+                            viewModel.restoreEncryptedBackup(uri, passphrase, onComplete)
+                        }
                     )
                 }
             }
@@ -1345,8 +1299,7 @@ fun BiometricLockOverlay(
     ownerName: String,
     aegisDid: String? = null,
     errorMessage: String?,
-    onUnlock: () -> Unit,
-    onSignOut: () -> Unit
+    onUnlock: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -1388,13 +1341,13 @@ fun BiometricLockOverlay(
                         )
                     }
                     Text(
-                        text = "Oistars Billings Locked",
+                        text = stringResource(R.string.lock_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Verify your identity to access billing, client records, and payouts for $ownerName.",
+                        text = stringResource(R.string.lock_subtitle, ownerName),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -1439,19 +1392,7 @@ fun BiometricLockOverlay(
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Unlock with Biometrics", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("btn_lock_sign_out")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sign Out")
+                        Text(stringResource(R.string.lock_button), fontWeight = FontWeight.Bold)
                     }
                 }
             }

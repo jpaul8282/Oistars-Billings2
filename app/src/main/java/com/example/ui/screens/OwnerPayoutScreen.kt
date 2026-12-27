@@ -97,9 +97,11 @@ import com.example.data.model.Order
 import com.example.data.service.AutoPayoutRules
 import com.example.data.service.IngLiveAccountState
 import com.example.data.service.PayoutGatewayStatus
+import com.example.data.service.PayoutModeReadiness
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
 import com.example.ui.components.Formatters
+import com.example.ui.components.LivePayoutModeCard
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyLight
@@ -147,6 +149,13 @@ fun OwnerPayoutScreen(
         billingOwnerName = ownerName,
         billingOwnerEmail = ownerEmail
     ),
+    livePayoutMode: Boolean = businessProfile.livePayoutMode,
+    payoutModeReadiness: PayoutModeReadiness = PayoutModeReadiness.evaluate(
+        profile = businessProfile,
+        stripeState = stripeBalanceState,
+        ingState = ingAccountState
+    ),
+    onToggleLivePayoutMode: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeOwnerName = businessProfile.billingOwnerName.ifBlank { ownerName }
@@ -196,6 +205,17 @@ fun OwnerPayoutScreen(
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Live Payout Mode Toggle & Readiness Checklist
+        item {
+            LivePayoutModeCard(
+                livePayoutMode = livePayoutMode,
+                readiness = payoutModeReadiness,
+                isSyncing = isPayoutSyncing,
+                onToggleLivePayoutMode = onToggleLivePayoutMode,
+                onCheckReadiness = onRefreshLiveFeed
+            )
+        }
+
         // Live Gateway Health Strip
         item {
             LivePayoutGatewayStrip(
@@ -1704,7 +1724,7 @@ fun PayoutDetailDialog(
                 Button(
                     onClick = {
                         clipboardManager.setText(
-                            AnnotatedString("Payout ID: ${payout.id}\nAmount: €${payout.amount}\nBeneficiary: ${payout.ownerName}\nBank: ${payout.destinationBank}\nIBAN: NL43INGB0006372146\nMethod: ${payout.speed.label}\nRef: ${payout.reference}")
+                            AnnotatedString("Payout ID: ${payout.id}\nAmount: €${payout.amount}\nBeneficiary: ${payout.ownerName}\nBank: ${payout.destinationBank}\nIBAN: ${payout.destinationIban}\nMethod: ${payout.speed.label}\nRef: ${payout.reference}")
                         )
                         Toast.makeText(context, "Receipt copied to clipboard", Toast.LENGTH_SHORT).show()
                         onDismiss()

@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.PaymentEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
 import com.example.data.local.SubscriptionEntity
+import com.example.util.BackupSummary
+import com.example.util.LocalBackupManager
 import com.example.data.model.BillingInterval
 import com.example.data.model.BusinessProfile
 import com.example.data.model.ClientActivityItem
@@ -37,12 +40,14 @@ import com.example.data.repository.CommerceRepository
 import com.example.data.repository.OrderRepository
 import com.example.data.service.AiBillingCommunicationService
 import com.example.data.service.AutoPayoutRules
+import com.example.data.service.IngBankHelpers
 import com.example.data.service.IngLiveAccountState
 import com.example.data.service.InvoiceCommunicationRequest
 import com.example.data.service.InvoiceCommunicationResult
 import com.example.data.service.InvoiceCommunicationTone
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.PayoutLiveService
+import com.example.data.service.PayoutModeReadiness
 import com.example.data.service.SecurityDefenseService
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
@@ -54,6 +59,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -129,16 +135,21 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     private val commerceRepository = CommerceRepository(application)
     val orderRepository = OrderRepository(database.orderDao(), application)
     val aiBillingService = AiBillingCommunicationService(application)
-    private val payoutLiveService = PayoutLiveService(application)
     private val securityDefenseService = SecurityDefenseService(application)
     private val businessProfileStore = BusinessProfileStore(application)
 
     private val _businessProfile = MutableStateFlow(businessProfileStore.load())
     val businessProfile: StateFlow<BusinessProfile> = _businessProfile.asStateFlow()
 
+    private val payoutLiveService = PayoutLiveService(
+        context = application,
+        destinationProvider = { _businessProfile.value }
+    )
+
     fun saveBusinessProfile(profile: BusinessProfile): BusinessProfile {
         val persisted = businessProfileStore.save(profile)
         _businessProfile.value = persisted
+        payoutLiveService.syncDestinationFromProfile(persisted)
         _userFeedbackMessage.value = "Business & payout settings saved and synced."
         return persisted
     }
@@ -181,6 +192,62 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         _businessProfile.value = _businessProfile.value.copy(spatialAmbientGrid = enabled)
     }
 
+    fun setBusinessLogoPath(path: String) {
+        businessProfileStore.setLogoPath(path)
+        _businessProfile.value = _businessProfile.value.copy(logoPath = path)
+    }
+
+    fun setLivePayoutMode(enabled: Boolean) {
+        businessProfileStore.setLivePayoutMode(enabled)
+        _businessProfile.value = _businessProfile.value.copy(livePayoutMode = enabled)
+        _userFeedbackMessage.value = if (enabled) {
+            if (payoutModeReadiness.value.canDispatchLive) {
+                "Live Payout Mode enabled — transfers route to live bank rails."
+            } else {
+                "Live Payout Mode enabled — complete readiness checks before sending real payouts."
+            }
+        } else {
+            "Ledger Mode enabled — payouts are recorded locally only."
+        }
+    }
+
+    fun exportEncryptedBackup(
+        destinationUri: android.net.Uri,
+        passphrase: String,
+        onComplete: (Result<BackupSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = LocalBackupManager.exportEncryptedBackup(
+                context = getApplication(),
+                database = database,
+                profileStore = businessProfileStore,
+                destinationUri = destinationUri,
+                passphrase = passphrase
+            )
+            onComplete(result)
+        }
+    }
+
+    fun restoreEncryptedBackup(
+        sourceUri: android.net.Uri,
+        passphrase: String,
+        onComplete: (Result<BackupSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = LocalBackupManager.restoreEncryptedBackup(
+                context = getApplication(),
+                database = database,
+                profileStore = businessProfileStore,
+                sourceUri = sourceUri,
+                passphrase = passphrase
+            )
+            if (result.isSuccess) {
+                _businessProfile.value = businessProfileStore.load()
+            }
+            onComplete(result)
+        }
+    }
+
     private fun authenticatedUidOrNull(): String? =
         FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() }
 
@@ -198,6 +265,30 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     val stripeBalanceState: StateFlow<StripeLiveBalanceState> = payoutLiveService.stripeBalanceState
     val stripePublishableState: StateFlow<StripePublishableConfigState> = payoutLiveService.stripePublishableState
     val ingAccountState: StateFlow<IngLiveAccountState> = payoutLiveService.ingAccountState
+
+    val payoutModeReadiness: StateFlow<PayoutModeReadiness> = combine(
+        businessProfile,
+        stripeBalanceState,
+        ingAccountState
+    ) { profile, stripe, ing ->
+        PayoutModeReadiness.evaluate(
+            profile = profile,
+            stripeState = stripe,
+            ingState = ing,
+            hasAuthSession = authenticatedUidOrNull() != null,
+            stripePublishableKey = payoutLiveService.configuredPublishableKey()
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        PayoutModeReadiness.evaluate(
+            profile = _businessProfile.value,
+            stripeState = payoutLiveService.stripeBalanceState.value,
+            ingState = payoutLiveService.ingAccountState.value,
+            hasAuthSession = authenticatedUidOrNull() != null,
+            stripePublishableKey = payoutLiveService.configuredPublishableKey()
+        )
+    )
 
     private val _activeStripePaymentSession = MutableStateFlow<ActiveStripePaymentSession?>(null)
     val activeStripePaymentSession: StateFlow<ActiveStripePaymentSession?> = _activeStripePaymentSession.asStateFlow()
@@ -256,9 +347,12 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SecurityPostureMetrics())
 
-    // E-Commerce Data Streams (Cloud Firestore with local offline support via Room)
-    val allProducts: StateFlow<List<Product>> = commerceRepository.observeProducts()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Product.defaultCatalog())
+    // E-Commerce Data Streams (Cloud Firestore when signed in, local default catalog otherwise)
+    val allProducts: StateFlow<List<Product>> = (if (authenticatedUidOrNull() != null) {
+        commerceRepository.observeProducts()
+    } else {
+        flowOf(Product.defaultCatalog())
+    }).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Product.defaultCatalog())
 
     private val _userCart = MutableStateFlow(Cart(userId = authenticatedUidOrNull() ?: ""))
     val userCart: StateFlow<Cart> = _userCart.asStateFlow()
@@ -370,6 +464,9 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allPayouts: StateFlow<List<PayoutEntity>> = repository.allPayouts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allExpenses: StateFlow<List<ExpenseEntity>> = repository.allExpenses
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val ownerPayoutMetrics: StateFlow<OwnerPayoutMetrics> = combine(
@@ -496,6 +593,11 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 InvoiceStatus.QUOTE -> {
                     quotesTotal += inv.totalAmount
                     quotesCount++
+                }
+                InvoiceStatus.CREDIT_NOTE -> {
+                    // Credit notes offset invoiced totals without inflating outstanding/overdue
+                    val signedTotal = if (inv.totalAmount > 0.0) -inv.totalAmount else inv.totalAmount
+                    invoiced += signedTotal
                 }
             }
         }
@@ -651,6 +753,22 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 }
+                InvoiceStatus.CREDIT_NOTE -> {
+                    activities.add(
+                        ClientActivityItem(
+                            id = "act-cn-${invoice.id}",
+                            clientId = invoice.clientId,
+                            clientName = clientName,
+                            invoiceId = invoice.id,
+                            type = ClientActivityType.INVOICE_DRAFT,
+                            title = "Credit Note Issued",
+                            description = "Credit note #${invoice.id} issued for $clientName",
+                            timestamp = invoice.issueDate,
+                            amount = invoice.totalAmount,
+                            currency = invoice.currency
+                        )
+                    )
+                }
             }
         }
 
@@ -787,6 +905,87 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Duplicates any invoice or quote into a fresh DRAFT with today's issue date
+     * and new sequential-style ID so recurring ad-hoc billing takes one tap.
+     */
+    fun duplicateInvoice(source: InvoiceEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val termsDays = _businessProfile.value.defaultTermsDays.coerceIn(1, 365)
+            val newId = "INV-${(now % 100000).toString().padStart(5, '0')}"
+            val copy = source.copy(
+                id = newId,
+                status = InvoiceStatus.DRAFT.name,
+                issueDate = now,
+                dueDate = now + (termsDays.toLong() * 24L * 60L * 60L * 1000L),
+                amountPaid = 0.0,
+                paidAt = null,
+                notes = if (source.notes.isBlank()) {
+                    "Duplicated from #${source.id}"
+                } else {
+                    "${source.notes}\nDuplicated from #${source.id}"
+                },
+                createdAt = now
+            )
+            repository.saveInvoice(copy)
+            _invoiceStatusFilter.value = "DRAFT"
+            _userFeedbackMessage.value = "Duplicated #${source.id} to draft #$newId"
+        }
+    }
+
+    /**
+     * Issues a reversing Credit Note (CN-XXXXX) with negated amounts referencing the
+     * original invoice, keeping Dutch BTW-aangifte output VAT accurate.
+     */
+    fun createCreditNoteForInvoice(source: InvoiceEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val cnId = "CN-${(now % 100000).toString().padStart(5, '0')}"
+            val negatedItems = source.items.map { item ->
+                item.copy(unitPrice = -kotlin.math.abs(item.unitPrice))
+            }
+            val subtotal = -kotlin.math.abs(source.subtotal)
+            val discountTotal = -kotlin.math.abs(source.discountTotal)
+            val taxTotal = -kotlin.math.abs(source.taxTotal)
+            val totalAmount = -kotlin.math.abs(source.totalAmount)
+            val creditNote = source.copy(
+                id = cnId,
+                status = InvoiceStatus.CREDIT_NOTE.name,
+                issueDate = now,
+                dueDate = now,
+                itemsJson = InvoiceItemSerializer.toJson(negatedItems),
+                subtotal = subtotal,
+                taxTotal = taxTotal,
+                discountTotal = discountTotal,
+                totalAmount = totalAmount,
+                amountPaid = totalAmount,
+                paidAt = now,
+                notes = "Credit note for Invoice #${source.id}" +
+                    if (source.notes.isNotBlank()) "\n${source.notes}" else "",
+                createdAt = now
+            )
+            repository.saveInvoice(creditNote)
+            _invoiceStatusFilter.value = "CREDIT_NOTE"
+            _userFeedbackMessage.value = "Credit note #$cnId issued for #${source.id}"
+        }
+    }
+
+    // --- Actions: Business Expenses & Input VAT ---
+    fun saveExpense(expense: ExpenseEntity) {
+        viewModelScope.launch {
+            repository.saveExpense(expense)
+            _userFeedbackMessage.value = "Expense '${expense.vendorName}' saved"
+        }
+    }
+
+    fun deleteExpense(expense: ExpenseEntity) {
+        viewModelScope.launch {
+            repository.deleteExpense(expense)
+            _userFeedbackMessage.value = "Expense '${expense.vendorName}' deleted"
+        }
+    }
+
     // --- Actions: Clients ---
     fun saveClient(
         id: String?,
@@ -877,14 +1076,18 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     fun requestOwnerPayout(
         amount: Double,
         ownerId: String = "jurgen-westerveld",
-        ownerName: String = "Jurgen Paul Westerveld",
-        destinationBank: String = "ING Bank N.V.",
-        destinationIban: String = "NL43 INGB 0006 3721 46",
-        destinationBic: String = "INGBNL2A",
+        ownerName: String = _businessProfile.value.billingOwnerName,
+        destinationBank: String = _businessProfile.value.bankName,
+        destinationIban: String = _businessProfile.value.formattedIban,
+        destinationBic: String = _businessProfile.value.normalizedBic,
         speed: PayoutSpeed = PayoutSpeed.STRIPE_INSTANT,
         reference: String = "Owner Draw / Settlement",
         notes: String = ""
     ) {
+        if (!BusinessProfile.isValidIbanFormat(destinationIban)) {
+            _userFeedbackMessage.value = "Invalid payout IBAN (MOD-97-10 check failed). Update your destination in Settings."
+            return
+        }
         viewModelScope.launch {
             _isPayoutSyncing.value = true
             val fee = speed.feeEuro
@@ -929,7 +1132,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         PayoutSpeed.STRIPE_INSTANT -> "Dispatched via live Stripe Payouts API (Instant)"
                         PayoutSpeed.STRIPE_STANDARD -> "Dispatched via live Stripe Payouts API (Standard SEPA)"
                         PayoutSpeed.ING_SEPA_INSTANT -> "Dispatched via live ING Bank Open Banking SEPA API"
-                        PayoutSpeed.WERO_INSTANT -> "Settled in real-time (< 5s) via Wero (European Payments Initiative) to ING NL43INGB0006372146"
+                        PayoutSpeed.WERO_INSTANT -> "Settled in real-time (< 5s) via Wero (European Payments Initiative) to $destinationBank ${IngBankHelpers.maskIban(destinationIban)}"
                         else -> ""
                     }
                 },
@@ -942,7 +1145,30 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
 
+            val isLiveMode = _businessProfile.value.livePayoutMode
+            val readiness = payoutModeReadiness.value
+
+            if (!isLiveMode) {
+                val ledgerPayout = draftPayout.copy(
+                    status = PayoutStatus.SCHEDULED.name,
+                    completedAt = null,
+                    notes = notes.ifBlank {
+                        "Ledger entry recorded locally (Ledger Mode). Enable Live Payout Mode to dispatch via bank rail."
+                    },
+                    providerRail = "LEDGER"
+                )
+                repository.savePayout(ledgerPayout)
+                _isPayoutSyncing.value = false
+                _userFeedbackMessage.value = "Recorded local payout entry €%.2f (Ledger Mode — no funds sent)".format(amount)
+                return@launch
+            }
+
             if (isStripe) {
+                if (!readiness.authSessionReady || !readiness.backendUrlConfigured) {
+                    _isPayoutSyncing.value = false
+                    _userFeedbackMessage.value = "Live Stripe payout blocked: authenticated HTTPS backend is required."
+                    return@launch
+                }
                 val liveResult = payoutLiveService.initiateLivePayout(activeUserId(), draftPayout)
                 _isPayoutSyncing.value = false
                 liveResult.onSuccess { livePayout ->
@@ -958,6 +1184,11 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (isIng) {
+                if (!readiness.authSessionReady || !readiness.backendUrlConfigured) {
+                    _isPayoutSyncing.value = false
+                    _userFeedbackMessage.value = "Live ING transfer blocked: authenticated HTTPS backend is required."
+                    return@launch
+                }
                 val liveResult = payoutLiveService.initiateLivePayout(activeUserId(), draftPayout)
                 _isPayoutSyncing.value = false
                 liveResult.onSuccess { livePayout ->
@@ -972,23 +1203,34 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
-            repository.savePayout(draftPayout)
-            val liveResult = payoutLiveService.initiateLivePayout(activeUserId(), draftPayout)
-            val savedPayout = liveResult.getOrDefault(draftPayout)
-            if (savedPayout != draftPayout) {
-                repository.savePayout(savedPayout)
+            if (!readiness.authSessionReady || !readiness.backendUrlConfigured) {
+                _isPayoutSyncing.value = false
+                _userFeedbackMessage.value = "Live Wero/SEPA dispatch blocked: authenticated HTTPS backend is required. Switch to Ledger Mode for local recording."
+                return@launch
             }
+
+            val liveResult = payoutLiveService.initiateLivePayout(activeUserId(), draftPayout)
             _isPayoutSyncing.value = false
-            _userFeedbackMessage.value = if (speed == PayoutSpeed.WERO_INSTANT) {
-                "Live Wero wire €%.2f settled to ING IBAN %s".format(amount, destinationIban)
-            } else {
-                "Live payout of €%.2f dispatched to %s".format(amount, destinationBank)
+            liveResult.onSuccess { savedPayout ->
+                repository.savePayout(savedPayout)
+                _userFeedbackMessage.value = if (speed == PayoutSpeed.WERO_INSTANT) {
+                    "Live Wero wire €%.2f dispatched to %s".format(amount, destinationIban)
+                } else {
+                    "Live payout of €%.2f dispatched to %s".format(amount, destinationBank)
+                }
+            }.onFailure { err ->
+                _userFeedbackMessage.value = "Live payout failed: ${err.message ?: "Backend dispatch rejected"}"
             }
         }
     }
 
     fun cancelPayout(payout: PayoutEntity) {
         viewModelScope.launch {
+            if (payout.providerRail.equals("LEDGER", ignoreCase = true) || authenticatedUidOrNull() == null) {
+                repository.updatePayoutStatus(payout.id, PayoutStatus.CANCELLED.name)
+                _userFeedbackMessage.value = "Payout ${payout.id} cancelled"
+                return@launch
+            }
             _isPayoutSyncing.value = true
             val res = payoutLiveService.cancelLivePayout(activeUserId(), payout.id, payout.stripePayoutId)
             _isPayoutSyncing.value = false
@@ -1004,13 +1246,19 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     fun deletePayout(payout: PayoutEntity) {
         viewModelScope.launch {
             repository.deletePayout(payout)
-            payoutLiveService.deleteLivePayout(activeUserId(), payout.id)
+            if (authenticatedUidOrNull() != null && !payout.providerRail.equals("LEDGER", ignoreCase = true)) {
+                payoutLiveService.deleteLivePayout(activeUserId(), payout.id)
+            }
             _userFeedbackMessage.value = "Payout ${payout.id} deleted"
         }
     }
 
     fun refreshLivePayoutFeed() {
         viewModelScope.launch {
+            if (authenticatedUidOrNull() == null) {
+                _userFeedbackMessage.value = "Local-first mode active: connect an authenticated HTTPS backend to sync live Stripe/ING balances."
+                return@launch
+            }
             _isPayoutSyncing.value = true
             val uid = activeUserId()
             val stripeResult = payoutLiveService.fetchLiveStripeBalanceAndPayouts(uid)
@@ -1289,7 +1537,9 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 items = currentItems
             )
             _userCart.value = updatedCart
-            commerceRepository.saveUserCart(updatedCart)
+            if (updatedCart.userId.isNotBlank()) {
+                commerceRepository.saveUserCart(updatedCart)
+            }
         }
     }
 
@@ -1299,9 +1549,12 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearCart() {
         viewModelScope.launch {
-            val emptyCart = Cart(userId = _userCart.value.userId)
+            val uid = _userCart.value.userId
+            val emptyCart = Cart(userId = uid)
             _userCart.value = emptyCart
-            commerceRepository.clearUserCart(_userCart.value.userId)
+            if (uid.isNotBlank()) {
+                commerceRepository.clearUserCart(uid)
+            }
             _userFeedbackMessage.value = "Cart cleared"
         }
     }
@@ -1545,8 +1798,10 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             customerName = customerName
         )
 
-        orderRepository.insertOrder(newOrder, syncToCloud = true)
-        commerceRepository.clearUserCart(cart.userId)
+        orderRepository.insertOrder(newOrder, syncToCloud = authenticatedUidOrNull() != null)
+        if (cart.userId.isNotBlank()) {
+            commerceRepository.clearUserCart(cart.userId)
+        }
         _userCart.value = Cart(userId = cart.userId)
 
         val autoInvoice = InvoiceEntity(

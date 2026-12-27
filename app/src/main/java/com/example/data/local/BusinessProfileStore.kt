@@ -56,7 +56,9 @@ class BusinessProfileStore(context: Context) {
             spatialEnabled = prefs.getBoolean(KEY_SPATIAL_ENABLED, true),
             spatialIntensity = prefs.getFloat(KEY_SPATIAL_INTENSITY, BusinessProfile.DEFAULT_SPATIAL_INTENSITY)
                 .coerceIn(0.2f, 1.0f),
-            spatialAmbientGrid = prefs.getBoolean(KEY_SPATIAL_AMBIENT_GRID, true)
+            spatialAmbientGrid = prefs.getBoolean(KEY_SPATIAL_AMBIENT_GRID, true),
+            logoPath = prefs.getString(KEY_LOGO_PATH, "") ?: "",
+            livePayoutMode = prefs.getBoolean(KEY_LIVE_PAYOUT_MODE, false)
         )
     }
 
@@ -101,6 +103,8 @@ class BusinessProfileStore(context: Context) {
             .putBoolean(KEY_SPATIAL_ENABLED, sanitized.spatialEnabled)
             .putFloat(KEY_SPATIAL_INTENSITY, sanitized.spatialIntensity.coerceIn(0.2f, 1.0f))
             .putBoolean(KEY_SPATIAL_AMBIENT_GRID, sanitized.spatialAmbientGrid)
+            .putString(KEY_LOGO_PATH, sanitized.logoPath)
+            .putBoolean(KEY_LIVE_PAYOUT_MODE, sanitized.livePayoutMode)
             .apply()
 
         return sanitized
@@ -136,6 +140,14 @@ class BusinessProfileStore(context: Context) {
         prefs.edit().putBoolean(KEY_SPATIAL_AMBIENT_GRID, enabled).apply()
     }
 
+    fun setLogoPath(path: String) {
+        prefs.edit().putString(KEY_LOGO_PATH, path).apply()
+    }
+
+    fun setLivePayoutMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_PAYOUT_MODE, enabled).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "oistars_business_profile_prefs"
         const val KEY_IBAN_ENCRYPTED = "iban_encrypted"
@@ -158,5 +170,7 @@ class BusinessProfileStore(context: Context) {
         private const val KEY_SPATIAL_ENABLED = "spatial_enabled"
         private const val KEY_SPATIAL_INTENSITY = "spatial_intensity"
         private const val KEY_SPATIAL_AMBIENT_GRID = "spatial_ambient_grid"
+        private const val KEY_LOGO_PATH = "business_logo_path"
+        private const val KEY_LIVE_PAYOUT_MODE = "live_payout_mode"
     }
 }

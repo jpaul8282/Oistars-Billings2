@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ import com.example.ui.theme.StatusDraft
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPending
+import com.oistars.billings.R
 
 @Composable
 fun SubscriptionsScreen(
@@ -109,12 +111,12 @@ fun SubscriptionsScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                         )
                         Text(
-                            text = "No recurring retainer plans configured",
+                            text = stringResource(R.string.subs_empty_title),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         TextButton(onClick = { showAddDialog = true }) {
-                            Text("+ Add Retainer Plan")
+                            Text(stringResource(R.string.subs_add_prompt))
                         }
                     }
                 }
@@ -149,9 +151,9 @@ fun SubscriptionsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Retainer")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.subs_new_fab))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("New Retainer", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.subs_new_fab), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -237,7 +239,7 @@ fun SubscriptionItemCard(
                         color = OceanBlue
                     )
                     Text(
-                        text = "Next Billing: ${Formatters.formatShortDate(subscription.nextBillingDate)}",
+                        text = stringResource(R.string.subs_next_billing, Formatters.formatShortDate(subscription.nextBillingDate)),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -251,15 +253,15 @@ fun SubscriptionItemCard(
                     ) {
                         Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Bill Now", fontSize = 12.sp)
+                        Text(stringResource(R.string.dashboard_bill_now), fontSize = 12.sp)
                     }
 
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.subs_edit_dialog_title), modifier = Modifier.size(18.dp))
                     }
 
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StatusOverdue, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = StatusOverdue, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -302,7 +304,7 @@ fun SubscriptionFormDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (subscription == null) "New Recurring Retainer" else "Edit Retainer",
+                text = if (subscription == null) stringResource(R.string.subs_new_dialog_title) else stringResource(R.string.subs_edit_dialog_title),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -416,12 +418,12 @@ fun SubscriptionFormDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OceanBlue)
             ) {
-                Text("Save Retainer")
+                Text(stringResource(R.string.subs_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )

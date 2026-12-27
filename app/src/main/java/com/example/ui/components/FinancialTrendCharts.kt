@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutStatus
@@ -72,6 +73,7 @@ object FinancialTrendAggregator {
         invoices: List<InvoiceEntity>,
         orders: List<Order> = emptyList(),
         payouts: List<PayoutEntity> = emptyList(),
+        expenses: List<ExpenseEntity> = emptyList(),
         monthsCount: Int = 6,
         nowMillis: Long = System.currentTimeMillis()
     ): List<MonthlyFinancialTrendPoint> {
@@ -101,17 +103,20 @@ object FinancialTrendAggregator {
 
         val itemCal = Calendar.getInstance()
 
-        // Finalized invoices (exclude DRAFT and QUOTE from taxable revenue & VAT)
+        // Finalized invoices (exclude DRAFT and QUOTE; credit notes offset revenue & VAT)
         for (invoice in invoices) {
             val st = invoice.invoiceStatus
             if (st == InvoiceStatus.DRAFT || st == InvoiceStatus.QUOTE) continue
             itemCal.timeInMillis = invoice.issueDate
             val key = BucketKey(itemCal.get(Calendar.YEAR), itemCal.get(Calendar.MONTH))
             val cur = buckets[key] ?: continue
+            val isCn = st == InvoiceStatus.CREDIT_NOTE
+            val signedRev = if (isCn && invoice.totalAmount > 0.0) -invoice.totalAmount else invoice.totalAmount
+            val signedVat = if (isCn && invoice.taxTotal > 0.0) -invoice.taxTotal else invoice.taxTotal
             buckets[key] = Triple(
-                cur.first + invoice.totalAmount.coerceAtLeast(0.0),
+                (cur.first + signedRev).coerceAtLeast(0.0),
                 cur.second,
-                cur.third + invoice.taxTotal.coerceAtLeast(0.0)
+                (cur.third + signedVat).coerceAtLeast(0.0)
             )
         }
 
@@ -146,6 +151,18 @@ object FinancialTrendAggregator {
             )
         }
 
+        // Recorded business expenses also count toward monthly outflows
+        for (expense in expenses) {
+            itemCal.timeInMillis = expense.expenseDate
+            val key = BucketKey(itemCal.get(Calendar.YEAR), itemCal.get(Calendar.MONTH))
+            val cur = buckets[key] ?: continue
+            buckets[key] = Triple(
+                cur.first,
+                cur.second + expense.grossAmount.coerceAtLeast(0.0),
+                cur.third
+            )
+        }
+
         return buckets.entries.map { (key, values) ->
             MonthlyFinancialTrendPoint(
                 year = key.year,
@@ -164,15 +181,17 @@ fun FinancialTrendCharts(
     invoices: List<InvoiceEntity>,
     orders: List<Order> = emptyList(),
     payouts: List<PayoutEntity> = emptyList(),
+    expenses: List<ExpenseEntity> = emptyList(),
     monthsCount: Int = 6,
     currency: String = "EUR",
     modifier: Modifier = Modifier
 ) {
-    val points = remember(invoices, orders, payouts, monthsCount) {
+    val points = remember(invoices, orders, payouts, expenses, monthsCount) {
         FinancialTrendAggregator.aggregateMonthlyTrends(
             invoices = invoices,
             orders = orders,
             payouts = payouts,
+            expenses = expenses,
             monthsCount = monthsCount
         )
     }

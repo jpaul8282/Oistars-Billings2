@@ -19,10 +19,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -31,6 +34,9 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Transform
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.example.util.BillingLogoManager
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -94,13 +100,19 @@ fun InvoiceDetailSheet(
     stripePublishableState: StripePublishableConfigState = StripePublishableConfigState(),
     onPayWithStripe: ((InvoiceEntity) -> Unit)? = null,
     businessProfile: BusinessProfile = BusinessProfile(),
-    onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null
+    onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null,
+    onDuplicateInvoice: ((InvoiceEntity) -> Unit)? = null,
+    onCreateCreditNote: ((InvoiceEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCreditNoteConfirm by remember { mutableStateOf(false) }
     var showExportPdfDialog by remember { mutableStateOf(false) }
     var showAiCommDialog by remember { mutableStateOf(false) }
+    val logoBitmap = remember(businessProfile.logoPath) {
+        BillingLogoManager.loadLogoBitmap(businessProfile.logoPath)
+    }
 
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -132,10 +144,10 @@ fun InvoiceDetailSheet(
             ) {
                 Column {
                     Text(
-                        text = if (invoice.invoiceStatus == InvoiceStatus.QUOTE) {
-                            stringResource(R.string.quote_details_title)
-                        } else {
-                            stringResource(R.string.invoice_details_title)
+                        text = when (invoice.invoiceStatus) {
+                            InvoiceStatus.QUOTE -> stringResource(R.string.quote_details_title)
+                            InvoiceStatus.CREDIT_NOTE -> stringResource(R.string.credit_note_details_title)
+                            else -> stringResource(R.string.invoice_details_title)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -185,20 +197,36 @@ fun InvoiceDetailSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column {
-                            Text(
-                                text = "OISTARS BILLINGS",
-                                fontWeight = FontWeight.Black,
-                                fontSize = 16.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = "${businessProfile.legalName}\n${businessProfile.businessAddress}\nKvK: ${businessProfile.kvkNumber} • VAT: ${businessProfile.vatNumber}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (logoBitmap != null) {
+                                Image(
+                                    bitmap = logoBitmap.asImageBitmap(),
+                                    contentDescription = stringResource(R.string.settings_logo_title),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "OISTARS BILLINGS",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 16.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = "${businessProfile.legalName}\n${businessProfile.businessAddress}\nKvK: ${businessProfile.kvkNumber} • VAT: ${businessProfile.vatNumber}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.End) {
@@ -404,7 +432,12 @@ fun InvoiceDetailSheet(
                 sepaPayload?.let { runCatching { SepaQrCodeGenerator.encodeQrMatrix(it, marginModules = 1) }.getOrNull() }
             }
 
-            if (invoice.invoiceStatus != InvoiceStatus.QUOTE && sepaPayload != null && sepaMatrix != null) {
+            if (invoice.invoiceStatus != InvoiceStatus.QUOTE &&
+                invoice.invoiceStatus != InvoiceStatus.DRAFT &&
+                invoice.invoiceStatus != InvoiceStatus.CREDIT_NOTE &&
+                sepaPayload != null &&
+                sepaMatrix != null
+            ) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -540,7 +573,11 @@ fun InvoiceDetailSheet(
                             }
                         }
                     }
-                } else if (invoice.invoiceStatus != InvoiceStatus.QUOTE && invoice.balanceDue > 0.0) {
+                } else if (invoice.invoiceStatus != InvoiceStatus.QUOTE &&
+                    invoice.invoiceStatus != InvoiceStatus.DRAFT &&
+                    invoice.invoiceStatus != InvoiceStatus.CREDIT_NOTE &&
+                    invoice.balanceDue > 0.0
+                ) {
                     if (onPayWithStripe != null) {
                         Button(
                             onClick = { onPayWithStripe(invoice) },
@@ -589,6 +626,50 @@ fun InvoiceDetailSheet(
                     }
                 }
 
+                // Duplicate & Issue Credit Note actions
+                if (onDuplicateInvoice != null || (onCreateCreditNote != null &&
+                        (invoice.invoiceStatus == InvoiceStatus.PAID ||
+                            invoice.invoiceStatus == InvoiceStatus.PENDING ||
+                            invoice.invoiceStatus == InvoiceStatus.OVERDUE))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onDuplicateInvoice != null) {
+                            OutlinedButton(
+                                onClick = { onDuplicateInvoice(invoice) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("duplicate_invoice_btn")
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_duplicate_invoice), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (onCreateCreditNote != null &&
+                            (invoice.invoiceStatus == InvoiceStatus.PAID ||
+                                invoice.invoiceStatus == InvoiceStatus.PENDING ||
+                                invoice.invoiceStatus == InvoiceStatus.OVERDUE)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showCreditNoteConfirm = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6D28D9)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("issue_credit_note_btn")
+                            ) {
+                                Icon(Icons.Default.AssignmentReturn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_issue_credit_note), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -599,11 +680,12 @@ fun InvoiceDetailSheet(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("share_invoice_btn")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share Receipt")
+                        Text(stringResource(R.string.action_share_receipt), fontSize = 12.sp)
                     }
 
                     OutlinedButton(
@@ -611,11 +693,12 @@ fun InvoiceDetailSheet(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusOverdue),
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("delete_invoice_btn")
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete")
+                        Text(stringResource(R.string.action_delete), fontSize = 12.sp)
                     }
                 }
 
@@ -624,6 +707,7 @@ fun InvoiceDetailSheet(
                     onClick = { showAiCommDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("invoice_detail_ai_comm_btn")
                 ) {
                     Icon(
@@ -634,7 +718,7 @@ fun InvoiceDetailSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "AI Client Communication & Reminder",
+                        text = stringResource(R.string.action_ai_comm),
                         fontWeight = FontWeight.SemiBold,
                         color = OceanBlue
                     )
@@ -718,11 +802,44 @@ fun InvoiceDetailSheet(
         )
     }
 
+    if (showCreditNoteConfirm && onCreateCreditNote != null) {
+        AlertDialog(
+            onDismissRequest = { showCreditNoteConfirm = false },
+            title = { Text(stringResource(R.string.credit_note_confirm_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.credit_note_confirm_body,
+                        invoice.id,
+                        Formatters.formatCurrency(invoice.totalAmount, invoice.currency)
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showCreditNoteConfirm = false
+                        onCreateCreditNote(invoice)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6D28D9)),
+                    modifier = Modifier.testTag("confirm_credit_note_btn")
+                ) {
+                    Text(stringResource(R.string.credit_note_confirm_action), color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreditNoteConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Invoice") },
-            text = { Text("Are you sure you want to delete invoice ${invoice.id}? This action cannot be undone.") },
+            title = { Text(stringResource(R.string.delete_invoice_title)) },
+            text = { Text(stringResource(R.string.delete_invoice_body, invoice.id)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -732,12 +849,12 @@ fun InvoiceDetailSheet(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue)
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(stringResource(R.string.action_delete), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
