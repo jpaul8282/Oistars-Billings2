@@ -300,4 +300,48 @@
     <string name="payout_mode_confirm_title">Live uitbetalingsmodus inschakelen?</string>
     <string name="payout_mode_confirm_body">Zodra gereed worden uitbetalingen in live modus direct naar echte Stripe- of ING Open Banking-rekeningen gestuurd en zijn ze niet altijd omkeerbaar. Je kunt altijd terugschakelen naar Logboekmodus.</string>
     <string name="payout_mode_confirm_enable">Live modus aan</string>
+
+    <!-- Neural Trading & Banking Bot -->
+    <string name="neural_studio_title">Neural Trading &amp; Banking</string>
+    <string name="neural_studio_subtitle">Gescheiden PAPER / LIVE wallets, risicolimieten &amp; Wise-corridors</string>
+    <string name="neural_mode_paper">PAPER</string>
+    <string name="neural_mode_live">LIVE</string>
+    <string name="neural_mode_paper_banner">GESIMULEERDE PAPER-MODUS — Alleen virtueel saldo. Geen echt geld.</string>
+    <string name="neural_mode_live_banner_ready">LIVE-MODUS ACTIEF — Echte opdrachten vereisen bevestiging.</string>
+    <string name="neural_mode_live_banner_blocked">LIVE-MODUS VERGRENDELD — Rond eerst alle controles af.</string>
+    <string name="neural_switch_live_title">Overschakelen naar LIVE-modus?</string>
+    <string name="neural_switch_live_body">LIVE-modus gebruikt gescheiden wallets met €0 startsaldo en stuurt uitbetalingen/orders naar echte Wise- en exchange-koppelingen via je beveiligde HTTPS-backend. Alle risicolimieten en KYC-controles blijven actief.</string>
+    <string name="neural_switch_live_confirm">Naar LIVE-modus</string>
+    <string name="neural_wallets_title">Multi-valuta wallets</string>
+    <string name="neural_reset_paper">Paper resetten</string>
+    <string name="neural_wallet_available">Beschikbaar</string>
+    <string name="neural_wallet_locked">Gereserveerd</string>
+    <string name="neural_kyc_label">KYC: %1$s</string>
+    <string name="neural_bot_title">Neural Bot-beheer</string>
+    <string name="neural_bot_enable">Signaalbot inschakelen</string>
+    <string name="neural_bot_kill_switch">Noodstop (Kill-Switch)</string>
+    <string name="neural_bot_kill_active">NOODSTOP ACTIEF</string>
+    <string name="neural_bot_reset_kill">Noodstop vrijgeven</string>
+    <string name="neural_bot_symbol">Actief handelspaar</string>
+    <string name="neural_bot_max_order">Max. order</string>
+    <string name="neural_bot_max_daily_loss">Max. dagverlies</string>
+    <string name="neural_bot_min_confidence">Min. vertrouwen: %1$d%%</string>
+    <string name="neural_bot_save_limits">Limieten opslaan</string>
+    <string name="neural_bot_run_cycle">Start neuraal signaal</string>
+    <string name="neural_bot_running">Signaal uitvoeren...</string>
+    <string name="neural_funding_title">Wereldwijd wallet opwaarderen</string>
+    <string name="neural_funding_subtitle">Kaart / bank via Stripe-koppeling (gesimuleerd in PAPER-modus)</string>
+    <string name="neural_funding_amount">Bedrag</string>
+    <string name="neural_funding_button">Opwaarderen</string>
+    <string name="neural_wise_title">Internationale Wise-uitbetalingen</string>
+    <string name="neural_wise_subtitle">Atomische reservering + idempotency key per transactie</string>
+    <string name="neural_wise_amount">Uitbetalingsbedrag</string>
+    <string name="neural_wise_recipient">Ontvanger-ID / IBAN / PIX-sleutel</string>
+    <string name="neural_wise_send">Verstuur uitbetaling</string>
+    <string name="neural_orders_title">Bot-orderlogboek</string>
+    <string name="neural_orders_empty">Nog geen %1$s-orders. Schakel de bot in en start een signaal.</string>
+    <string name="neural_launcher_title">Neural Trading &amp; Banking</string>
+    <string name="neural_launcher_subtitle">PAPER/LIVE wallets, risicolimieten &amp; Wise-corridors</string>
+    <string name="neural_open_action">Open studio</string>
 </resources>
+

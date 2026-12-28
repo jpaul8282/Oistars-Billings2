@@ -193,3 +193,50 @@ data class ExpenseEntity(
         get() = com.example.data.model.ExpenseCategory.fromString(category)
 }
 
+@Entity(tableName = "trading_wallets")
+data class WalletEntity(
+    @PrimaryKey
+    val id: String, // "${mode}_${currency}" enforces unique (mode, currency) isolation
+    val mode: String = "PAPER", // PAPER or LIVE
+    val currency: String = "EUR", // EUR, USD, GBP, USDC
+    val availableBalance: Double = 0.0,
+    val lockedBalance: Double = 0.0,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        fun key(mode: String, currency: String): String =
+            "${mode.trim().uppercase()}_${currency.trim().uppercase()}"
+    }
+}
+
+@Entity(tableName = "bot_configs")
+data class BotConfigEntity(
+    @PrimaryKey
+    val id: String = "default",
+    val enabled: Boolean = false,
+    val killSwitch: Boolean = false,
+    val symbol: String = "BTC/USDT",
+    val maxOrderAmount: Double = 100.0,
+    val maxDailyLoss: Double = 250.0,
+    val minConfidence: Double = 0.72,
+    val activeMode: String = "PAPER",
+    val targetCurrency: String = "EUR",
+    val kycStatus: String = "UNVERIFIED", // UNVERIFIED, PENDING, VERIFIED, REJECTED
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bot_orders")
+data class BotOrderEntity(
+    @PrimaryKey
+    val id: String,
+    val mode: String = "PAPER",
+    val symbol: String = "BTC/USDT",
+    val side: String = "BUY", // BUY or SELL
+    val qty: Double = 0.0,
+    val price: Double = 0.0,
+    val notionalAmount: Double = 0.0,
+    val status: String = "FILLED",
+    val signalConfidence: Double = 0.0,
+    val brokerOrderId: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)

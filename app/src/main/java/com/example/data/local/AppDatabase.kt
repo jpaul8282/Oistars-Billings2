@@ -18,9 +18,12 @@ import kotlinx.coroutines.CoroutineScope
         PaymentEntity::class,
         PayoutEntity::class,
         Order::class,
-        ExpenseEntity::class
+        ExpenseEntity::class,
+        WalletEntity::class,
+        BotConfigEntity::class,
+        BotOrderEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(StringListConverter::class)
@@ -32,6 +35,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun payoutDao(): PayoutDao
     abstract fun orderDao(): OrderDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun walletDao(): WalletDao
+    abstract fun botConfigDao(): BotConfigDao
+    abstract fun botOrderDao(): BotOrderDao
 
     companion object {
         @Volatile
@@ -82,13 +88,75 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensurePayoutsTableExists(db)
+                ensureOrdersTableExists(db)
+                ensureExpensesTableExists(db)
+                ensureTradingTablesExist(db)
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
-            MIGRATION_5_6
+            MIGRATION_5_6,
+            MIGRATION_6_7
         )
+
+        private fun ensureTradingTablesExist(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `trading_wallets` (
+                    `id` TEXT NOT NULL,
+                    `mode` TEXT NOT NULL,
+                    `currency` TEXT NOT NULL,
+                    `availableBalance` REAL NOT NULL,
+                    `lockedBalance` REAL NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `bot_configs` (
+                    `id` TEXT NOT NULL,
+                    `enabled` INTEGER NOT NULL,
+                    `killSwitch` INTEGER NOT NULL,
+                    `symbol` TEXT NOT NULL,
+                    `maxOrderAmount` REAL NOT NULL,
+                    `maxDailyLoss` REAL NOT NULL,
+                    `minConfidence` REAL NOT NULL,
+                    `activeMode` TEXT NOT NULL,
+                    `targetCurrency` TEXT NOT NULL,
+                    `kycStatus` TEXT NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `bot_orders` (
+                    `id` TEXT NOT NULL,
+                    `mode` TEXT NOT NULL,
+                    `symbol` TEXT NOT NULL,
+                    `side` TEXT NOT NULL,
+                    `qty` REAL NOT NULL,
+                    `price` REAL NOT NULL,
+                    `notionalAmount` REAL NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `signalConfidence` REAL NOT NULL,
+                    `brokerOrderId` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+        }
 
         private fun ensureExpensesTableExists(db: SupportSQLiteDatabase) {
             db.execSQL(

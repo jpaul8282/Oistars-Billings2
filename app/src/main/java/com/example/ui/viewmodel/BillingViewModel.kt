@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
+import com.example.data.local.BotConfigEntity
+import com.example.data.local.BotOrderEntity
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.data.local.ExpenseEntity
@@ -13,6 +15,7 @@ import com.example.data.local.PayoutEntity
 import com.example.data.local.PayoutSpeed
 import com.example.data.local.PayoutStatus
 import com.example.data.local.SubscriptionEntity
+import com.example.data.local.WalletEntity
 import com.example.util.BackupSummary
 import com.example.util.LocalBackupManager
 import com.example.data.model.BillingInterval
@@ -40,11 +43,17 @@ import com.example.data.repository.CommerceRepository
 import com.example.data.repository.OrderRepository
 import com.example.data.service.AiBillingCommunicationService
 import com.example.data.service.AutoPayoutRules
+import com.example.data.service.BotRiskEvaluator
 import com.example.data.service.IngBankHelpers
 import com.example.data.service.IngLiveAccountState
 import com.example.data.service.InvoiceCommunicationRequest
 import com.example.data.service.InvoiceCommunicationResult
 import com.example.data.service.InvoiceCommunicationTone
+import com.example.data.service.KycState
+import com.example.data.service.LiveExchangeOrderAdapter
+import com.example.data.service.LiveReadinessSnapshot
+import com.example.data.service.LocalNeuralSignalService
+import com.example.data.service.NeuralMarketPair
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.PayoutLiveService
 import com.example.data.service.PayoutModeReadiness
@@ -52,7 +61,11 @@ import com.example.data.service.SecurityDefenseService
 import com.example.data.service.SettlementWebhookEvent
 import com.example.data.service.StripeLiveBalanceState
 import com.example.data.service.StripePublishableConfigState
+import com.example.data.service.TradingMode
+import com.example.data.service.WiseCorridor
+import com.example.data.service.WiseGlobalPayoutAdapter
 import com.google.firebase.auth.FirebaseAuth
+import com.oistars.billings.BuildConfig
 import com.stripe.android.PaymentConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -290,6 +303,48 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         )
     )
 
+    // --- Neural Trading & Banking Bot State ---
+    val tradingWallets: StateFlow<List<WalletEntity>> = repository.allTradingWallets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val botConfig: StateFlow<BotConfigEntity> = repository.botConfig
+        .let { flow ->
+            kotlinx.coroutines.flow.flow {
+                flow.collect { emit(it ?: BotConfigEntity()) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BotConfigEntity())
+
+    val botOrders: StateFlow<List<BotOrderEntity>> = repository.allBotOrders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val neuralLiveReadiness: StateFlow<LiveReadinessSnapshot> = combine(
+        botConfig,
+        businessProfile
+    ) { cfg, profile ->
+        LiveReadinessSnapshot(
+            kycState = KycState.fromString(cfg.kycStatus),
+            backendBaseUrl = BuildConfig.BACKEND_BASE_URL,
+            authSessionReady = authenticatedUidOrNull() != null,
+            livePayoutModeEnabled = profile.livePayoutMode
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        LiveReadinessSnapshot(
+            kycState = KycState.UNVERIFIED,
+            backendBaseUrl = BuildConfig.BACKEND_BASE_URL,
+            authSessionReady = authenticatedUidOrNull() != null,
+            livePayoutModeEnabled = _businessProfile.value.livePayoutMode
+        )
+    )
+
+    private val _isRunningBotCycle = MutableStateFlow(false)
+    val isRunningBotCycle: StateFlow<Boolean> = _isRunningBotCycle.asStateFlow()
+
+    private val _botStatusMessage = MutableStateFlow<String?>(null)
+    val botStatusMessage: StateFlow<String?> = _botStatusMessage.asStateFlow()
+
     private val _activeStripePaymentSession = MutableStateFlow<ActiveStripePaymentSession?>(null)
     val activeStripePaymentSession: StateFlow<ActiveStripePaymentSession?> = _activeStripePaymentSession.asStateFlow()
 
@@ -377,6 +432,9 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        viewModelScope.launch {
+            repository.ensureDefaultTradingState()
+        }
         payoutLiveService.configuredPublishableKey()?.let { pubKey ->
             runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
         }
@@ -1879,6 +1937,242 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             _lastGeneratedAiCommunication.value = result
             _isGeneratingAiCommunication.value = false
             onResult(result)
+        }
+    }
+
+    // --- Neural Trading & Banking Bot Actions ---
+
+    fun switchTradingMode(mode: TradingMode) {
+        viewModelScope.launch {
+            val current = repository.getBotConfigOnce()
+            repository.saveBotConfig(current.copy(activeMode = mode.label))
+            _botStatusMessage.value = if (mode == TradingMode.PAPER) {
+                "Switched to PAPER mode (simulated virtual balances)."
+            } else {
+                val readiness = neuralLiveReadiness.value
+                if (readiness.canExecuteLive) {
+                    "Switched to LIVE mode. All execution checks green."
+                } else {
+                    "Switched to LIVE mode (read-only until ready: ${readiness.missingRequirements.joinToString(", ")})."
+                }
+            }
+        }
+    }
+
+    fun updateBotConfig(updated: BotConfigEntity) {
+        viewModelScope.launch {
+            val safe = updated.copy(
+                id = "default",
+                maxOrderAmount = updated.maxOrderAmount.coerceAtLeast(1.0),
+                maxDailyLoss = updated.maxDailyLoss.coerceAtLeast(1.0),
+                minConfidence = updated.minConfidence.coerceIn(0.50, 0.99)
+            )
+            repository.saveBotConfig(safe)
+            _botStatusMessage.value = "Bot config saved (${safe.symbol}, max ${"%.2f".format(safe.maxOrderAmount)}, conf ${(safe.minConfidence * 100).toInt()}%)."
+        }
+    }
+
+    fun setBotKillSwitch(engaged: Boolean) {
+        viewModelScope.launch {
+            val current = repository.getBotConfigOnce()
+            repository.saveBotConfig(
+                current.copy(
+                    killSwitch = engaged,
+                    enabled = if (engaged) false else current.enabled
+                )
+            )
+            _botStatusMessage.value = if (engaged) {
+                "Emergency kill-switch ENGAGED. All trading halted immediately."
+            } else {
+                "Kill-switch released. Re-enable the bot when ready."
+            }
+        }
+    }
+
+    fun resetPaperWallets() {
+        viewModelScope.launch {
+            repository.resetPaperWallets()
+            _botStatusMessage.value = "PAPER wallets reset to virtual starting balances and PAPER order log cleared."
+        }
+    }
+
+    fun fundTradingWallet(currency: String, amount: Double) {
+        viewModelScope.launch {
+            if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
+                _botStatusMessage.value = "Enter a valid funding amount greater than zero."
+                return@launch
+            }
+            val cfg = repository.getBotConfigOnce()
+            val mode = TradingMode.fromString(cfg.activeMode)
+            if (mode == TradingMode.PAPER) {
+                val ok = repository.creditWallet(mode.label, currency, amount)
+                _botStatusMessage.value = if (ok) {
+                    "PAPER simulated deposit: +${"%.2f".format(amount)} $currency credited to virtual wallet."
+                } else {
+                    "Could not credit PAPER wallet."
+                }
+            } else {
+                val readiness = neuralLiveReadiness.value
+                if (!readiness.canExecuteLive) {
+                    _botStatusMessage.value = "LIVE funding blocked: ${readiness.missingRequirements.joinToString(", ")}."
+                } else {
+                    _botStatusMessage.value = "Start a Stripe Checkout session from Invoices/Store to fund your LIVE $currency wallet via your authenticated backend."
+                }
+            }
+        }
+    }
+
+    fun runNeuralSignalCycle() {
+        if (_isRunningBotCycle.value) return
+        viewModelScope.launch {
+            _isRunningBotCycle.value = true
+            try {
+                val cfg = repository.getBotConfigOnce()
+                val mode = TradingMode.fromString(cfg.activeMode)
+                val pair = NeuralMarketPair.forSymbol(cfg.symbol)
+                val signal = LocalNeuralSignalService.predict(pair.symbol)
+                val orderNotional = cfg.maxOrderAmount.coerceAtLeast(1.0)
+                val wallet = repository.getWallet(mode.label, pair.quoteCurrency)
+                val available = wallet?.availableBalance ?: 0.0
+                val readiness = neuralLiveReadiness.value
+
+                val decision = BotRiskEvaluator.evaluate(
+                    config = cfg,
+                    signal = signal,
+                    orderAmount = orderNotional,
+                    dailyLossSoFar = 0.0,
+                    walletAvailableBalance = available,
+                    liveReadiness = readiness
+                )
+                if (!decision.allowed) {
+                    _botStatusMessage.value = "${signal.side} ${signal.symbol} (${(signal.confidence * 100).toInt()}%) blocked: ${decision.reason}"
+                    return@launch
+                }
+
+                val qty = (orderNotional / signal.suggestedPrice).coerceAtLeast(0.00001)
+                val orderId = "BOT-${System.currentTimeMillis() % 1_000_000}"
+
+                if (mode == TradingMode.PAPER) {
+                    val locked = repository.debitWalletAtomic(mode.label, pair.quoteCurrency, orderNotional)
+                    if (!locked) {
+                        _botStatusMessage.value = "Insufficient ${mode.label} ${pair.quoteCurrency} balance for ${"%.2f".format(orderNotional)} order."
+                        return@launch
+                    }
+                    val order = BotOrderEntity(
+                        id = orderId,
+                        mode = mode.label,
+                        symbol = signal.symbol,
+                        side = signal.side,
+                        qty = qty,
+                        price = signal.suggestedPrice,
+                        notionalAmount = orderNotional,
+                        status = "FILLED",
+                        signalConfidence = signal.confidence,
+                        brokerOrderId = "paper-${orderId.lowercase()}",
+                        createdAt = System.currentTimeMillis()
+                    )
+                    repository.saveBotOrder(order)
+                    _botStatusMessage.value = "PAPER ${signal.side} ${signal.symbol} filled (${(signal.confidence * 100).toInt()}% conf, ${"%.2f".format(orderNotional)} ${pair.quoteCurrency})."
+                } else {
+                    val locked = repository.lockWalletFundsAtomic(mode.label, pair.quoteCurrency, orderNotional)
+                    if (!locked) {
+                        _botStatusMessage.value = "Insufficient LIVE ${pair.quoteCurrency} balance to lock for order."
+                        return@launch
+                    }
+                    val result = LiveExchangeOrderAdapter.submitOrder(
+                        signal = signal,
+                        qty = qty,
+                        notionalAmount = orderNotional,
+                        idempotencyKey = java.util.UUID.randomUUID().toString(),
+                        liveReadiness = readiness,
+                        authBearerToken = null
+                    )
+                    if (result.success) {
+                        repository.saveBotOrder(
+                            BotOrderEntity(
+                                id = orderId,
+                                mode = mode.label,
+                                symbol = signal.symbol,
+                                side = signal.side,
+                                qty = qty,
+                                price = signal.suggestedPrice,
+                                notionalAmount = orderNotional,
+                                status = result.status,
+                                signalConfidence = signal.confidence,
+                                brokerOrderId = result.brokerOrderId.orEmpty(),
+                                createdAt = System.currentTimeMillis()
+                            )
+                        )
+                    } else {
+                        repository.releaseLockedFundsAtomic(mode.label, pair.quoteCurrency, orderNotional)
+                    }
+                    _botStatusMessage.value = result.message
+                }
+            } finally {
+                _isRunningBotCycle.value = false
+            }
+        }
+    }
+
+    fun sendGlobalWisePayout(corridor: WiseCorridor, amount: Double, recipientId: String) {
+        viewModelScope.launch {
+            if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
+                _botStatusMessage.value = "Enter a valid Wise payout amount greater than zero."
+                return@launch
+            }
+            val cfg = repository.getBotConfigOnce()
+            val mode = TradingMode.fromString(cfg.activeMode)
+            val walletCurrency = if (corridor.currency in listOf("EUR", "GBP", "USD", "USDC")) corridor.currency else "EUR"
+            val readiness = neuralLiveReadiness.value
+
+            if (mode == TradingMode.LIVE && !readiness.canExecuteLive) {
+                _botStatusMessage.value = "LIVE Wise payout blocked: ${readiness.missingRequirements.joinToString(", ")}."
+                return@launch
+            }
+
+            val locked = repository.lockWalletFundsAtomic(mode.label, walletCurrency, amount)
+            if (!locked) {
+                _botStatusMessage.value = "Insufficient ${mode.label} $walletCurrency balance to lock ${"%.2f".format(amount)}."
+                return@launch
+            }
+
+            val result = WiseGlobalPayoutAdapter.dispatchPayout(
+                mode = mode,
+                corridor = corridor,
+                amount = amount,
+                recipientId = recipientId,
+                reference = "Oistars Billings ${corridor.currency} Payout",
+                liveReadiness = readiness
+            )
+
+            if (result.success) {
+                if (mode == TradingMode.PAPER) {
+                    repository.consumeLockedFundsAtomic(mode.label, walletCurrency, amount)
+                }
+                repository.savePayout(
+                    PayoutEntity(
+                        id = "WISE-${System.currentTimeMillis() % 1_000_000}",
+                        ownerId = activeUserId(),
+                        ownerName = _businessProfile.value.billingOwnerName,
+                        amount = amount,
+                        currency = corridor.currency,
+                        fee = 0.0,
+                        netAmount = amount,
+                        status = result.status,
+                        destinationBank = "Wise (${corridor.railName})",
+                        destinationIban = recipientId.trim(),
+                        destinationBic = "",
+                        payoutSpeed = PayoutSpeed.STANDARD.name,
+                        reference = "Global Wise Payout (${mode.label})",
+                        completedAt = null,
+                        notes = result.message,
+                        providerRail = if (mode == TradingMode.PAPER) "PAPER_WISE" else "WISE"
+                    )
+                )
+            } else {
+                repository.releaseLockedFundsAtomic(mode.label, walletCurrency, amount)
+            }
+            _botStatusMessage.value = result.message
         }
     }
 }

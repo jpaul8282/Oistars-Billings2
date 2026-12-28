@@ -1,0 +1,2776 @@
+diff --git a/README.md b/README.md
+index 6aceea2..ebffc6e 100644
+--- a/README.md
++++ b/README.md
+@@ -49,6 +49,14 @@ Merchant earnings collected from customer transactions are tracked through a mul
+ ![Payouts and Settlement Analytics](./docs/images/03_payouts_settlement.jpg)
+ *Figure 3: Interactive historical settlement canvas with period selection (3M, 6M, 12M), area flows, and scheduled disbursement queues.*
+ 
++### 3.3 Saved Payout Destinations (Easy Payouts)
++Payout bank details are entered **once** and saved as a payout destination, so later payouts are *pick destination → amount → send* instead of re-typing IBAN/BIC every time:
++- **Rails**: SEPA bank transfer, PayPal Business, Stripe Connect, and SWIFT International — each with its own required fields and arrival-time hint.
++- **Typed-once validation** (`PayoutDestinationValidator`): IBANs are grouped while typing and verified with the ISO 13616 mod-97 checksum (not just a length check), BICs follow ISO 9362, PayPal accounts must be valid e-mail addresses, and Dutch bank names are recognised automatically from the IBAN bank code (ING, ABN AMRO, Rabobank, …).
++- **One default**: exactly one destination is the default and is pre-selected in checkout; the first destination saved becomes the default, deleting the default promotes the most recently used destination, and duplicate rail + account combinations are rejected.
++- **Snapshot history**: each payout stores the destination id/label it was sent through plus the full bank snapshot, so editing or deleting a destination never rewrites past payouts.
++- **Upgrade-friendly**: database v4 adds the `payout_destinations` table via a non-destructive migration, and installs upgrading from v3 get their most recent payout destination seeded as the saved default automatically.
++
+ ---
+ 
+ ## 4. OpenSSF Best Practices, Supply Chain & Security
+diff --git a/app/src/main/java/com/example/MainActivity.kt b/app/src/main/java/com/example/MainActivity.kt
+index 5c342d9..b8e8d29 100644
+--- a/app/src/main/java/com/example/MainActivity.kt
++++ b/app/src/main/java/com/example/MainActivity.kt
+@@ -123,6 +123,8 @@ fun MainBillingApp(
+     val invoices by viewModel.allInvoices.collectAsStateWithLifecycle()
+     val payouts by viewModel.allPayouts.collectAsStateWithLifecycle()
+     val payoutMetrics by viewModel.payoutMetrics.collectAsStateWithLifecycle()
++    val payoutDestinations by viewModel.allPayoutDestinations.collectAsStateWithLifecycle()
++    val payoutConnectionInfo by viewModel.payoutConnectionInfo.collectAsStateWithLifecycle()
+     val payoutFilter by viewModel.payoutStatusFilter.collectAsStateWithLifecycle()
+     val clients by viewModel.allClients.collectAsStateWithLifecycle()
+     val subscriptions by viewModel.allSubscriptions.collectAsStateWithLifecycle()
+@@ -321,9 +323,18 @@ fun MainBillingApp(
+                         payouts = payouts,
+                         selectedFilter = payoutFilter,
+                         onFilterChange = { viewModel.setPayoutStatusFilter(it) },
+-                        onRequestPayout = { amt, destType, bank, iban, bic, recipient, notes ->
+-                            viewModel.requestPayout(amt, destType, bank, iban, bic, recipient, notes)
++                        onRequestPayout = { amt, destId, destType, bank, iban, bic, recipient, notes ->
++                            viewModel.requestPayout(amt, destType, bank, iban, bic, recipient, notes, destId)
+                         },
++                        connectionInfo = payoutConnectionInfo,
++                        onFixPayoutConnection = { viewModel.fixPayoutConnection() },
++                        onTestPayoutConnection = { viewModel.testPayoutConnection() },
++                        payoutDestinations = payoutDestinations,
++                        onSavePayoutDestination = { existingId, type, label, recipient, bank, account, bic, makeDefault ->
++                            viewModel.savePayoutDestination(existingId, type, label, recipient, bank, account, bic, makeDefault)
++                        },
++                        onDeletePayoutDestination = { viewModel.deletePayoutDestination(it) },
++                        onSetDefaultPayoutDestination = { viewModel.setDefaultPayoutDestination(it) },
+                         onProcessPayout = { viewModel.processPayout(it) },
+                         onCompletePayout = { viewModel.completePayout(it) },
+                         onCancelPayout = { viewModel.cancelPayout(it) },
+diff --git a/app/src/main/java/com/example/data/local/AppDatabase.kt b/app/src/main/java/com/example/data/local/AppDatabase.kt
+index b71d231..8e7eeeb 100644
+--- a/app/src/main/java/com/example/data/local/AppDatabase.kt
++++ b/app/src/main/java/com/example/data/local/AppDatabase.kt
+@@ -20,9 +20,10 @@ import kotlinx.coroutines.launch
+         InvoiceEntity::class,
+         SubscriptionEntity::class,
+         PaymentEntity::class,
+-        PayoutEntity::class
++        PayoutEntity::class,
++        PayoutDestinationEntity::class
+     ],
+-    version = 3,
++    version = 4,
+     exportSchema = false
+ )
+ abstract class AppDatabase : RoomDatabase() {
+@@ -31,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
+     abstract fun subscriptionDao(): SubscriptionDao
+     abstract fun paymentDao(): PaymentDao
+     abstract fun payoutDao(): PayoutDao
++    abstract fun payoutDestinationDao(): PayoutDestinationDao
+ 
+     companion object {
+         @Volatile
+@@ -44,12 +46,47 @@ abstract class AppDatabase : RoomDatabase() {
+                     "oistars_billings_database"
+                 )
+                     .addCallback(DatabaseCallback(scope))
++                    .addMigrations(MIGRATION_3_4)
+                     .fallbackToDestructiveMigration()
+                     .build()
+                 INSTANCE = instance
+                 instance
+             }
+         }
++
++        /**
++         * v3 -> v4: saved payout destinations.
++         *
++         * Creates the payout_destinations table and adds the destination
++         * snapshot columns to payouts in place, so the existing ledger is
++         * preserved (previously every version bump fell back to a destructive
++         * migration). The first saved destination for upgraded installs is
++         * seeded from the merchant's most recent payout by BillingViewModel.
++         */
++        val MIGRATION_3_4 = object : Migration(3, 4) {
++            override fun migrate(db: SupportSQLiteDatabase) {
++                db.execSQL(
++                    "CREATE TABLE IF NOT EXISTS `payout_destinations` (" +
++                        "`id` TEXT NOT NULL, " +
++                        "`label` TEXT NOT NULL, " +
++                        "`type` TEXT NOT NULL, " +
++                        "`recipientName` TEXT NOT NULL, " +
++                        "`bankName` TEXT NOT NULL, " +
++                        "`account` TEXT NOT NULL, " +
++                        "`bic` TEXT NOT NULL, " +
++                        "`isDefault` INTEGER NOT NULL, " +
++                        "`lastUsedAt` INTEGER NOT NULL, " +
++                        "`createdAt` INTEGER NOT NULL, " +
++                        "`updatedAt` INTEGER NOT NULL, " +
++                        "PRIMARY KEY(`id`))"
++                )
++                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payout_destinations_type` ON `payout_destinations` (`type`)")
++                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payout_destinations_isDefault` ON `payout_destinations` (`isDefault`)")
++                db.execSQL("ALTER TABLE `payouts` ADD COLUMN `destinationId` TEXT NOT NULL DEFAULT ''")
++                db.execSQL("ALTER TABLE `payouts` ADD COLUMN `destinationLabel` TEXT NOT NULL DEFAULT ''")
++                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payouts_destinationId` ON `payouts` (`destinationId`)")
++            }
++        }
+     }
+ 
+     private class DatabaseCallback(
+@@ -488,6 +525,27 @@ abstract class AppDatabase : RoomDatabase() {
+             )
+ 
+             payoutDao.insertPayouts(listOf(po1, po2, po3))
++
++            // 6. Seed the default payout destination (the account the seeded
++            // payouts already use), so the first payout is a one-tap pick
++            // instead of re-typing bank details. The upgrade path in
++            // BillingViewModel seeds the same fixed id from real payout
++            // history, and insertDestinationIfAbsent makes the two race-safe.
++            database.payoutDestinationDao().insertDestinationIfAbsent(
++                PayoutDestinationEntity(
++                    id = "PDST-DEFAULT",
++                    label = "Main ING account",
++                    type = "SEPA_BANK",
++                    recipientName = "Oistars International B.V.",
++                    bankName = "ING Bank N.V.",
++                    account = "NL43 INGB 0006 3721 46",
++                    bic = "INGBNL2A",
++                    isDefault = true,
++                    lastUsedAt = now - (1 * dayMs),
++                    createdAt = now - (30 * dayMs),
++                    updatedAt = now - (1 * dayMs)
++                )
++            )
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/example/data/local/BillingDao.kt b/app/src/main/java/com/example/data/local/BillingDao.kt
+index f2ec9e0..f788de7 100644
+--- a/app/src/main/java/com/example/data/local/BillingDao.kt
++++ b/app/src/main/java/com/example/data/local/BillingDao.kt
+@@ -181,3 +181,55 @@ interface PayoutDao {
+     @Query("UPDATE payouts SET status = :status, completedAt = :completedAt WHERE id = :payoutId")
+     suspend fun updatePayoutStatus(payoutId: String, status: String, completedAt: Long?)
+ }
++
++@Dao
++interface PayoutDestinationDao {
++    // Default first, then most recently used, then oldest - the order the
++    // picker shows, so the destination the merchant wants is always on top.
++    @Query("SELECT * FROM payout_destinations ORDER BY isDefault DESC, lastUsedAt DESC, createdAt ASC")
++    fun getAllDestinations(): Flow<List<PayoutDestinationEntity>>
++
++    @Query("SELECT * FROM payout_destinations WHERE id = :destinationId LIMIT 1")
++    suspend fun getDestinationById(destinationId: String): PayoutDestinationEntity?
++
++    @Query("SELECT * FROM payout_destinations WHERE isDefault = 1 LIMIT 1")
++    suspend fun getDefaultDestination(): PayoutDestinationEntity?
++
++    @Query("SELECT COUNT(*) FROM payout_destinations")
++    suspend fun getDestinationCount(): Int
++
++    @Query("SELECT * FROM payout_destinations WHERE type = :type AND account = :account LIMIT 1")
++    suspend fun findByTypeAndAccount(type: String, account: String): PayoutDestinationEntity?
++
++    @Insert(onConflict = OnConflictStrategy.REPLACE)
++    suspend fun insertDestination(destination: PayoutDestinationEntity)
++
++    // IGNORE variant reserved for one-time seeding, where whichever writer
++    // (fresh-install seed or upgrade seed) runs first wins.
++    @Insert(onConflict = OnConflictStrategy.IGNORE)
++    suspend fun insertDestinationIfAbsent(destination: PayoutDestinationEntity)
++
++    @Insert(onConflict = OnConflictStrategy.REPLACE)
++    suspend fun insertDestinations(destinations: List<PayoutDestinationEntity>)
++
++    @Update
++    suspend fun updateDestination(destination: PayoutDestinationEntity)
++
++    @Delete
++    suspend fun deleteDestination(destination: PayoutDestinationEntity)
++
++    @Query("DELETE FROM payout_destinations WHERE id = :destinationId")
++    suspend fun deleteDestinationById(destinationId: String)
++
++    @Query("UPDATE payout_destinations SET isDefault = 0 WHERE isDefault = 1")
++    suspend fun clearDefaultDestination()
++
++    @Query("UPDATE payout_destinations SET isDefault = 1 WHERE id = :destinationId")
++    suspend fun setDefaultDestinationById(destinationId: String)
++
++    @Query("UPDATE payout_destinations SET lastUsedAt = :lastUsedAt WHERE id = :destinationId")
++    suspend fun touchDestinationLastUsed(destinationId: String, lastUsedAt: Long)
++
++    @Query("SELECT * FROM payout_destinations ORDER BY lastUsedAt DESC, createdAt ASC LIMIT 1")
++    suspend fun getMostRelevantDestination(): PayoutDestinationEntity?
++}
+diff --git a/app/src/main/java/com/example/data/local/BillingEntities.kt b/app/src/main/java/com/example/data/local/BillingEntities.kt
+index 3bd2a95..f27f8c5 100644
+--- a/app/src/main/java/com/example/data/local/BillingEntities.kt
++++ b/app/src/main/java/com/example/data/local/BillingEntities.kt
+@@ -1,5 +1,6 @@
+ package com.example.data.local
+ 
++import androidx.room.ColumnInfo
+ import androidx.room.Entity
+ import androidx.room.Index
+ import androidx.room.PrimaryKey
+@@ -168,12 +169,64 @@ data class PaymentEntity(
+     val notes: String = ""
+ )
+ 
++/**
++ * A saved payout destination: entered once, then chosen with one tap for
++ * every following payout instead of re-typing bank/IBAN/BIC each time.
++ *
++ * [account] is the rail-specific identifier - a formatted IBAN for
++ * SEPA/SWIFT/Stripe Connect destinations, or the e-mail address for PayPal.
++ * [label] is the merchant's own friendly name (e.g. "Main ING account").
++ * Exactly one destination is [isDefault]; it is pre-selected in the
++ * payout checkout. [lastUsedAt] keeps recently used destinations first.
++ */
++@Entity(
++    tableName = "payout_destinations",
++    indices = [
++        Index(value = ["type"]),
++        Index(value = ["isDefault"])
++    ]
++)
++data class PayoutDestinationEntity(
++    @PrimaryKey
++    val id: String = "PDST-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}",
++    val label: String,
++    val type: String = PayoutDestinationType.SEPA_BANK.name, // SEPA_BANK, SWIFT_INTERNATIONAL, STRIPE_CONNECT, PAYPAL
++    val recipientName: String = "",
++    val bankName: String = "",
++    val account: String = "",
++    val bic: String = "",
++    val isDefault: Boolean = false,
++    val lastUsedAt: Long = 0L,
++    val createdAt: Long = System.currentTimeMillis(),
++    val updatedAt: Long = System.currentTimeMillis()
++) {
++    val destinationType: PayoutDestinationType
++        get() = PayoutDestinationType.fromString(type)
++
++    /** Friendly name for pickers, falling back to bank/rail when no label was typed. */
++    val displayLabel: String
++        get() = label.ifBlank {
++            PayoutDestinationValidator.suggestedLabel(destinationType, bankName, account)
++        }
++
++    /** Account as shown in lists - never the full IBAN/e-mail. */
++    val maskedAccount: String
++        get() = PayoutDestinationValidator.maskAccount(destinationType, account)
++
++    /** Compact secondary line for destination rows, e.g. "ING Bank N.V. - SEPA Bank Transfer". */
++    val subtitle: String
++        get() = listOf(bankName, destinationType.label)
++            .filter { it.isNotBlank() }
++            .joinToString(" • ")
++}
++
+ @Entity(
+     tableName = "payouts",
+     indices = [
+         Index(value = ["status"]),
+         Index(value = ["createdAt"]),
+-        Index(value = ["destinationIban"])
++        Index(value = ["destinationIban"]),
++        Index(value = ["destinationId"])
+     ]
+ )
+ data class PayoutEntity(
+@@ -189,6 +242,14 @@ data class PayoutEntity(
+     val destinationIban: String = "NL43 INGB 0006 3721 46",
+     val destinationBic: String = "INGBNL2A",
+     val recipientName: String = "Oistars International B.V.",
++    // Snapshot of the saved destination this payout was sent through ("" for
++    // legacy/one-off payouts). The bank/IBAN fields above remain the
++    // authoritative payment snapshot, so history stays correct even if the
++    // saved destination is later edited or deleted.
++    @ColumnInfo(defaultValue = "")
++    val destinationId: String = "",
++    @ColumnInfo(defaultValue = "")
++    val destinationLabel: String = "",
+     val reference: String = "PAYOUT-${System.currentTimeMillis() % 1000000}",
+     val notes: String = "",
+     val scheduledDate: Long = System.currentTimeMillis() + (24L * 60 * 60 * 1000),
+diff --git a/app/src/main/java/com/example/data/model/PayoutDestinationValidator.kt b/app/src/main/java/com/example/data/model/PayoutDestinationValidator.kt
+new file mode 100644
+index 0000000..bc2392a
+--- /dev/null
++++ b/app/src/main/java/com/example/data/model/PayoutDestinationValidator.kt
+@@ -0,0 +1,192 @@
++package com.example.data.model
++
++/**
++ * Validation, formatting and detection helpers for payout destinations.
++ *
++ * A *payout destination* is a saved place money is sent to (a SEPA bank
++ * account, a PayPal account, a Stripe Connect account or a SWIFT account).
++ * Destinations are entered once and then re-used with a single tap for every
++ * future payout, so the input has to be trustworthy: IBANs are verified with
++ * the ISO 13616 mod-97 checksum (not just a length check), BICs must follow
++ * ISO 9362, and Dutch bank names are recognised from the IBAN bank code so
++ * the user rarely has to type the bank name at all.
++ */
++object PayoutDestinationValidator {
++
++    /** Field keys used in the maps returned by [validate]. */
++    const val FIELD_LABEL = "label"
++    const val FIELD_RECIPIENT = "recipient"
++    const val FIELD_BANK = "bank"
++    const val FIELD_ACCOUNT = "account"
++    const val FIELD_BIC = "bic"
++
++    /** Official IBAN lengths for the countries Oistars payouts commonly target. */
++    private val ibanLengths = mapOf(
++        "NL" to 18, "DE" to 22, "BE" to 16, "FR" to 27, "GB" to 22,
++        "CH" to 21, "ES" to 24, "IT" to 27, "PL" to 28, "SE" to 24,
++        "DK" to 18, "NO" to 15, "FI" to 18, "IE" to 22, "AT" to 20,
++        "PT" to 25, "CZ" to 24, "HU" to 28, "LU" to 20, "GR" to 27
++    )
++
++    /** Dutch IBAN bank codes (positions 5-8) mapped to the bank's display name. */
++    private val dutchBankCodes = mapOf(
++        "INGB" to "ING Bank N.V.",
++        "ABNA" to "ABN AMRO Bank",
++        "RABO" to "Rabobank",
++        "ASNB" to "ASN Bank",
++        "SNSB" to "SNS Bank",
++        "BUNQ" to "bunq",
++        "KNAB" to "Knab",
++        "TRIO" to "Triodos Bank",
++        "FVLB" to "Van Lanschot"
++    )
++
++    private val bicRegex = Regex("^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$")
++    private val emailRegex = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
++
++    /** True when this destination type sends money to an email-style account (PayPal). */
++    fun usesEmailAccount(type: PayoutDestinationType): Boolean = type == PayoutDestinationType.PAYPAL
++
++    /** True when this destination type needs an IBAN as its account identifier. */
++    fun usesIbanAccount(type: PayoutDestinationType): Boolean = type != PayoutDestinationType.PAYPAL
++
++    /** Strips all whitespace and upper-cases the value, e.g. for storing/comparing IBANs. */
++    fun normalizeIban(raw: String): String = raw.replace(Regex("\\s+"), "").uppercase()
++
++    /**
++     * Normalizes a raw account value for storage: IBANs become compact
++     * upper-case, PayPal e-mail addresses are trimmed and lower-cased.
++     * Used for the stored value *and* for duplicate detection, so
++     * "nl43 ingb ..." and "NL43INGB..." are recognised as the same account.
++     */
++    fun normalizeAccount(type: PayoutDestinationType, raw: String): String =
++        if (usesEmailAccount(type)) raw.trim().lowercase() else normalizeIban(raw)
++
++    /** Groups an IBAN in blocks of four for display/storage, e.g. "NL43 INGB 0006 3721 46". */
++    fun formatIban(raw: String): String = normalizeIban(raw).chunked(4).joinToString(" ")
++
++    /** Full ISO 13616 check: shape, country length and the mod-97 checksum == 1. */
++    fun isValidIban(raw: String): Boolean {
++        val iban = normalizeIban(raw)
++        if (iban.length !in 15..34) return false
++        if (!iban.matches(Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]+$"))) return false
++
++        val expectedLength = ibanLengths[iban.substring(0, 2)]
++        if (expectedLength != null && iban.length != expectedLength) return false
++
++        // Mod-97: move the first four characters to the end, map letters to
++        // numbers (A=10 ... Z=35) and require the result mod 97 == 1.
++        val rearranged = iban.substring(4) + iban.substring(0, 4)
++        var remainder = 0
++        for (char in rearranged) {
++            val digitString = if (char.isDigit()) char.toString() else (char.code - 55).toString()
++            for (digit in digitString) {
++                remainder = (remainder * 10 + (digit - '0')) % 97
++            }
++        }
++        return remainder == 1
++    }
++
++    /** ISO 9362 BIC/SWIFT: 4-letter bank, 2-letter country, 2-char location, optional 3-char branch. */
++    fun isValidBic(raw: String): Boolean = bicRegex.matches(raw.trim().uppercase())
++
++    fun isValidEmail(raw: String): Boolean = emailRegex.matches(raw.trim())
++
++    /**
++     * Recognises the bank from a Dutch IBAN's bank code (e.g. INGB -> ING).
++     * Returns null for foreign or unrecognised IBANs; the UI then simply
++     * leaves the bank name for the user to type.
++     */
++    fun bankNameFromIban(raw: String): String? {
++        val iban = normalizeIban(raw)
++        if (!iban.startsWith("NL") || iban.length < 8) return null
++        return dutchBankCodes[iban.substring(4, 8)]
++    }
++
++    /** A sensible starter label so the friendly-name field is rarely required. */
++    fun suggestedLabel(type: PayoutDestinationType, bankName: String, account: String): String = when {
++        bankName.isNotBlank() -> "$bankName account"
++        type == PayoutDestinationType.PAYPAL -> "PayPal Business"
++        type == PayoutDestinationType.STRIPE_CONNECT -> "Stripe Connect"
++        type == PayoutDestinationType.SWIFT_INTERNATIONAL -> "International account"
++        else -> "SEPA bank account"
++    }
++
++    /**
++     * Masks an account for lists and summaries: IBANs keep only country/bank
++     * and the last four digits, e-mail addresses keep the first character and
++     * the domain. Full account numbers never need to be shown outside the editor.
++     */
++    fun maskAccount(type: PayoutDestinationType, account: String): String {
++        if (account.isBlank()) return "No account"
++        return if (usesEmailAccount(type)) {
++            val email = account.trim()
++            val at = email.indexOf('@')
++            if (at > 0) "${email.first()}***${email.substring(at)}" else "***"
++        } else {
++            val compact = normalizeIban(account)
++            if (compact.length <= 8) return formatIban(compact)
++            "${compact.substring(0, 4)} ${compact.substring(4, 8)} •••• ${compact.takeLast(4)}"
++        }
++    }
++
++    /** Short human arrival-time hint shown next to a destination type. */
++    fun arrivalHint(type: PayoutDestinationType): String = when (type) {
++        PayoutDestinationType.SEPA_BANK -> "Arrives in ~1 business day"
++        PayoutDestinationType.PAYPAL -> "Arrives instantly"
++        PayoutDestinationType.STRIPE_CONNECT -> "Arrives instantly"
++        PayoutDestinationType.SWIFT_INTERNATIONAL -> "Arrives in 2-5 business days"
++    }
++
++    /**
++     * Validates every field of a destination and returns one message per
++     * failing field (keyed by the FIELD_* constants); an empty map means the
++     * destination can be saved. Rules differ per rail:
++     *  - PayPal: a valid e-mail account; bank/BIC are derived, never typed.
++     *  - SWIFT: bank name + IBAN + BIC are all mandatory.
++     *  - SEPA / Stripe Connect: IBAN mandatory (mod-97 checked); bank name is
++     *    optional because it is recognised from the IBAN when possible; BIC
++     *    is optional but must be well-formed when given.
++     */
++    fun validate(
++        type: PayoutDestinationType,
++        label: String,
++        recipientName: String,
++        bankName: String,
++        account: String,
++        bic: String
++    ): Map<String, String> {
++        val errors = mutableMapOf<String, String>()
++
++        if (label.trim().length < 2) {
++            errors[FIELD_LABEL] = "Give this destination a short name (e.g. Main account)"
++        }
++
++        if (!usesEmailAccount(type) && recipientName.isBlank()) {
++            errors[FIELD_RECIPIENT] = "Beneficiary name is required"
++        }
++
++        if (usesEmailAccount(type)) {
++            if (!isValidEmail(account)) {
++                errors[FIELD_ACCOUNT] = "Enter the e-mail address of the PayPal account"
++            }
++        } else {
++            if (!isValidIban(account)) {
++                errors[FIELD_ACCOUNT] = "Enter a valid IBAN - check digits failed" 
++            }
++            if (type == PayoutDestinationType.SWIFT_INTERNATIONAL && bankName.isBlank()) {
++                errors[FIELD_BANK] = "Bank name is required for international payouts"
++            }
++            val cleanBic = bic.trim().uppercase()
++            if (type == PayoutDestinationType.SWIFT_INTERNATIONAL) {
++                if (!isValidBic(cleanBic)) {
++                    errors[FIELD_BIC] = "Enter a valid 8 or 11 character BIC (e.g. INGBNL2A)"
++                }
++            } else if (cleanBic.isNotEmpty() && !isValidBic(cleanBic)) {
++                errors[FIELD_BIC] = "BIC must be 8 or 11 characters (e.g. INGBNL2A)"
++            }
++        }
++
++        return errors
++    }
++}
+diff --git a/app/src/main/java/com/example/data/repository/BillingRepository.kt b/app/src/main/java/com/example/data/repository/BillingRepository.kt
+index 5884ea3..9a94b2b 100644
+--- a/app/src/main/java/com/example/data/repository/BillingRepository.kt
++++ b/app/src/main/java/com/example/data/repository/BillingRepository.kt
+@@ -4,6 +4,7 @@ import com.example.data.local.AppDatabase
+ import com.example.data.local.ClientEntity
+ import com.example.data.local.InvoiceEntity
+ import com.example.data.local.PaymentEntity
++import com.example.data.local.PayoutDestinationEntity
+ import com.example.data.local.PayoutEntity
+ import com.example.data.local.SubscriptionEntity
+ import com.example.data.model.InvoiceItem
+@@ -20,6 +21,7 @@ class BillingRepository(
+     private val subscriptionDao = database.subscriptionDao()
+     private val paymentDao = database.paymentDao()
+     private val payoutDao = database.payoutDao()
++    private val payoutDestinationDao = database.payoutDestinationDao()
+ 
+     // --- Clients ---
+     val allClients: Flow<List<ClientEntity>> = clientDao.getAllClients()
+@@ -206,4 +208,79 @@ class BillingRepository(
+     suspend fun updatePayoutStatus(payoutId: String, status: String, completedAt: Long?) {
+         payoutDao.updatePayoutStatus(payoutId, status, completedAt)
+     }
++
++    // --- Payout destinations (saved bank/PayPal accounts) ---
++    val allPayoutDestinations: Flow<List<PayoutDestinationEntity>> =
++        payoutDestinationDao.getAllDestinations()
++
++    suspend fun getPayoutDestinationById(id: String): PayoutDestinationEntity? =
++        payoutDestinationDao.getDestinationById(id)
++
++    suspend fun getDefaultPayoutDestination(): PayoutDestinationEntity? =
++        payoutDestinationDao.getDefaultDestination() ?: payoutDestinationDao.getMostRelevantDestination()
++
++    suspend fun getPayoutDestinationCount(): Int = payoutDestinationDao.getDestinationCount()
++
++    /** Existing destination with the same rail + normalised account, used to block duplicates. */
++    suspend fun findPayoutDestinationByAccount(type: String, account: String): PayoutDestinationEntity? =
++        payoutDestinationDao.findByTypeAndAccount(type, account)
++
++    /**
++     * Inserts or updates a destination while keeping the single-default
++     * invariant: the first destination ever saved, or one saved with
++     * [makeDefault], becomes the default and clears any previous default.
++     * Editing the current default keeps it default.
++     */
++    suspend fun savePayoutDestination(destination: PayoutDestinationEntity, makeDefault: Boolean) {
++        val isFirst = payoutDestinationDao.getDestinationCount() == 0
++        val existing = payoutDestinationDao.getDestinationById(destination.id)
++        val shouldBeDefault = makeDefault || isFirst || (existing?.isDefault == true)
++        if (shouldBeDefault) {
++            payoutDestinationDao.clearDefaultDestination()
++        }
++        val toSave = destination.copy(
++            isDefault = shouldBeDefault,
++            updatedAt = System.currentTimeMillis()
++        )
++        if (existing == null) {
++            payoutDestinationDao.insertDestination(toSave)
++        } else {
++            payoutDestinationDao.updateDestination(toSave)
++        }
++    }
++
++    /**
++     * Deletes a destination. Payout history keeps its own bank/IBAN snapshot,
++     * so deleting never rewrites past payouts. If the deleted destination was
++     * the default, the most recently used remaining one is promoted.
++     */
++    suspend fun deletePayoutDestination(destination: PayoutDestinationEntity) {
++        // Trust the stored row, not the caller's copy, for default promotion.
++        val wasDefault = payoutDestinationDao.getDestinationById(destination.id)?.isDefault
++            ?: destination.isDefault
++        payoutDestinationDao.deleteDestinationById(destination.id)
++        if (wasDefault) {
++            payoutDestinationDao.getMostRelevantDestination()?.let { next ->
++                payoutDestinationDao.setDefaultDestinationById(next.id)
++            }
++        }
++    }
++
++    suspend fun setDefaultPayoutDestination(destination: PayoutDestinationEntity) {
++        payoutDestinationDao.clearDefaultDestination()
++        payoutDestinationDao.setDefaultDestinationById(destination.id)
++    }
++
++    suspend fun touchPayoutDestination(destinationId: String, lastUsedAt: Long = System.currentTimeMillis()) {
++        if (destinationId.isNotBlank()) {
++            payoutDestinationDao.touchDestinationLastUsed(destinationId, lastUsedAt)
++        }
++    }
++
++    /** Seeds the one-time default destination for upgraded installs (race-safe). */
++    suspend fun seedPayoutDestinationIfAbsent(destination: PayoutDestinationEntity) {
++        if (payoutDestinationDao.getDestinationCount() == 0) {
++            payoutDestinationDao.insertDestinationIfAbsent(destination)
++        }
++    }
+ }
+diff --git a/app/src/main/java/com/example/ui/components/PayoutDestinations.kt b/app/src/main/java/com/example/ui/components/PayoutDestinations.kt
+new file mode 100644
+index 0000000..b2c65a3
+--- /dev/null
++++ b/app/src/main/java/com/example/ui/components/PayoutDestinations.kt
+@@ -0,0 +1,788 @@
++package com.example.ui.components
++
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.filled.Send
++import androidx.compose.material.icons.filled.AccountBalance
++import androidx.compose.material.icons.filled.AccountBalanceWallet
++import androidx.compose.material.icons.filled.Add
++import androidx.compose.material.icons.filled.CheckCircle
++import androidx.compose.material.icons.filled.CreditCard
++import androidx.compose.material.icons.filled.Delete
++import androidx.compose.material.icons.filled.Edit
++import androidx.compose.material.icons.filled.Language
++import androidx.compose.material.icons.filled.MoreVert
++import androidx.compose.material.icons.filled.Payments
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Switch
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.KeyboardCapitalization
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import com.example.data.local.PayoutDestinationEntity
++import com.example.data.model.PayoutDestinationType
++import com.example.data.model.PayoutDestinationValidator
++import com.example.ui.theme.NavyDark
++import com.example.ui.theme.OceanBlue
++import com.example.ui.theme.StatusOverdue
++import com.example.ui.theme.StatusPaid
++
++private fun destinationTypeIcon(type: PayoutDestinationType): ImageVector = when (type) {
++    PayoutDestinationType.SEPA_BANK -> Icons.Default.AccountBalance
++    PayoutDestinationType.SWIFT_INTERNATIONAL -> Icons.Default.Language
++    PayoutDestinationType.STRIPE_CONNECT -> Icons.Default.CreditCard
++    PayoutDestinationType.PAYPAL -> Icons.Default.Payments
++}
++
++private fun destinationTypeColor(type: PayoutDestinationType): Color = when (type) {
++    PayoutDestinationType.SWIFT_INTERNATIONAL -> NavyDark
++    else -> OceanBlue
++}
++
++@Composable
++private fun DefaultDestinationChip() {
++    Surface(
++        color = OceanBlue.copy(alpha = 0.14f),
++        shape = RoundedCornerShape(6.dp)
++    ) {
++        Row(
++            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(11.dp))
++            Spacer(modifier = Modifier.width(4.dp))
++            Text("Default", color = OceanBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
++        }
++    }
++}
++
++/**
++ * The merchant's saved payout destinations.
++ *
++ * Destinations are entered once (see [PayoutDestinationEditorDialog]) and
++ * after that every payout is just: tap a destination, enter an amount,
++ * send. The default destination is always listed first and pre-selected
++ * in the payout checkout.
++ */
++@Composable
++fun PayoutDestinationsSection(
++    destinations: List<PayoutDestinationEntity>,
++    onAddDestination: () -> Unit,
++    onUseDestination: (PayoutDestinationEntity) -> Unit,
++    onEditDestination: (PayoutDestinationEntity) -> Unit,
++    onDeleteDestination: (PayoutDestinationEntity) -> Unit,
++    onSetDefaultDestination: (PayoutDestinationEntity) -> Unit,
++    modifier: Modifier = Modifier
++) {
++    Column(
++        modifier = modifier.fillMaxWidth(),
++        verticalArrangement = Arrangement.spacedBy(10.dp)
++    ) {
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.SpaceBetween,
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Column(modifier = Modifier.weight(1f)) {
++                Text(
++                    text = "Payout destinations",
++                    style = MaterialTheme.typography.titleMedium,
++                    fontWeight = FontWeight.Bold
++                )
++                Text(
++                    text = "Saved once - every payout after this is pick, amount, send",
++                    fontSize = 11.sp,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++            TextButton(
++                onClick = onAddDestination,
++                modifier = Modifier.testTag("add_payout_destination_btn")
++            ) {
++                Icon(Icons.Default.Add, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
++                Spacer(modifier = Modifier.width(4.dp))
++                Text("Add", color = OceanBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
++            }
++        }
++
++        if (destinations.isEmpty()) {
++            Surface(
++                color = MaterialTheme.colorScheme.surface,
++                shape = RoundedCornerShape(16.dp),
++                border = BorderStroke(1.dp, OceanBlue.copy(alpha = 0.4f)),
++                modifier = Modifier.fillMaxWidth()
++            ) {
++                Column(
++                    modifier = Modifier.padding(18.dp),
++                    verticalArrangement = Arrangement.spacedBy(8.dp)
++                ) {
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Box(
++                            modifier = Modifier
++                                .size(40.dp)
++                                .clip(CircleShape)
++                                .background(OceanBlue.copy(alpha = 0.12f)),
++                            contentAlignment = Alignment.Center
++                        ) {
++                            Icon(
++                                Icons.Default.AccountBalanceWallet,
++                                contentDescription = null,
++                                tint = OceanBlue,
++                                modifier = Modifier.size(20.dp)
++                            )
++                        }
++                        Spacer(modifier = Modifier.width(12.dp))
++                        Text(
++                            text = "No payout destination yet",
++                            fontWeight = FontWeight.Bold,
++                            fontSize = 15.sp
++                        )
++                    }
++                    Text(
++                        text = "Add the bank account (or PayPal) that should receive your money. " +
++                            "You only type your IBAN once - after that, payouts take seconds.",
++                        fontSize = 12.sp,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        lineHeight = 17.sp
++                    )
++                    Button(
++                        onClick = onAddDestination,
++                        colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
++                        shape = RoundedCornerShape(10.dp),
++                        modifier = Modifier.testTag("add_first_payout_destination_btn")
++                    ) {
++                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
++                        Spacer(modifier = Modifier.width(6.dp))
++                        Text("Add your payout destination", fontWeight = FontWeight.Bold)
++                    }
++                }
++            }
++        } else {
++            destinations.forEach { destination ->
++                PayoutDestinationRow(
++                    destination = destination,
++                    onUse = { onUseDestination(destination) },
++                    onEdit = { onEditDestination(destination) },
++                    onDelete = { onDeleteDestination(destination) },
++                    onSetDefault = { onSetDefaultDestination(destination) }
++                )
++            }
++        }
++    }
++}
++
++@Composable
++private fun PayoutDestinationRow(
++    destination: PayoutDestinationEntity,
++    onUse: () -> Unit,
++    onEdit: () -> Unit,
++    onDelete: () -> Unit,
++    onSetDefault: () -> Unit
++) {
++    val type = destination.destinationType
++    val tint = destinationTypeColor(type)
++    var menuExpanded by remember(destination.id) { mutableStateOf(false) }
++
++    Surface(
++        color = MaterialTheme.colorScheme.surface,
++        shape = RoundedCornerShape(14.dp),
++        border = BorderStroke(
++            width = if (destination.isDefault) 1.5.dp else 1.dp,
++            color = if (destination.isDefault) OceanBlue.copy(alpha = 0.55f)
++            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
++        ),
++        modifier = Modifier
++            .fillMaxWidth()
++            .clickable { onUse() }
++            .testTag("payout_destination_${destination.id}")
++    ) {
++        Row(
++            modifier = Modifier.padding(12.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Box(
++                modifier = Modifier
++                    .size(42.dp)
++                    .clip(CircleShape)
++                    .background(tint.copy(alpha = 0.12f)),
++                contentAlignment = Alignment.Center
++            ) {
++                Icon(
++                    imageVector = destinationTypeIcon(type),
++                    contentDescription = type.label,
++                    tint = tint,
++                    modifier = Modifier.size(21.dp)
++                )
++            }
++            Spacer(modifier = Modifier.width(12.dp))
++
++            Column(modifier = Modifier.weight(1f)) {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text(
++                        text = destination.displayLabel,
++                        fontWeight = FontWeight.Bold,
++                        fontSize = 14.sp,
++                        maxLines = 1
++                    )
++                    if (destination.isDefault) {
++                        Spacer(modifier = Modifier.width(8.dp))
++                        DefaultDestinationChip()
++                    }
++                }
++                Spacer(modifier = Modifier.height(2.dp))
++                Text(
++                    text = destination.maskedAccount,
++                    fontSize = 12.sp,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++                Text(
++                    text = listOf(destination.bankName, PayoutDestinationValidator.arrivalHint(type))
++                        .filter { it.isNotBlank() }
++                        .joinToString(" • "),
++                    fontSize = 11.sp,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++
++            Box {
++                IconButton(onClick = { menuExpanded = true }) {
++                    Icon(
++                        Icons.Default.MoreVert,
++                        contentDescription = "Destination options for ${destination.displayLabel}"
++                    )
++                }
++                DropdownMenu(
++                    expanded = menuExpanded,
++                    onDismissRequest = { menuExpanded = false }
++                ) {
++                    DropdownMenuItem(
++                        onClick = {
++                            menuExpanded = false
++                            onUse()
++                        },
++                        text = {
++                            Row(verticalAlignment = Alignment.CenterVertically) {
++                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
++                                Spacer(modifier = Modifier.width(10.dp))
++                                Text("Use for payout")
++                            }
++                        }
++                    )
++                    DropdownMenuItem(
++                        onClick = {
++                            menuExpanded = false
++                            onEdit()
++                        },
++                        text = {
++                            Row(verticalAlignment = Alignment.CenterVertically) {
++                                Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
++                                Spacer(modifier = Modifier.width(10.dp))
++                                Text("Edit destination")
++                            }
++                        }
++                    )
++                    if (!destination.isDefault) {
++                        DropdownMenuItem(
++                            onClick = {
++                                menuExpanded = false
++                                onSetDefault()
++                            },
++                            text = {
++                                Row(verticalAlignment = Alignment.CenterVertically) {
++                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
++                                    Spacer(modifier = Modifier.width(10.dp))
++                                    Text("Make default")
++                                }
++                            }
++                        )
++                    }
++                    DropdownMenuItem(
++                        onClick = {
++                            menuExpanded = false
++                            onDelete()
++                        },
++                        text = {
++                            Row(verticalAlignment = Alignment.CenterVertically) {
++                                Icon(Icons.Default.Delete, contentDescription = null, tint = StatusOverdue, modifier = Modifier.size(16.dp))
++                                Spacer(modifier = Modifier.width(10.dp))
++                                Text("Delete destination", color = StatusOverdue)
++                            }
++                        }
++                    )
++                }
++            }
++        }
++    }
++}
++
++/**
++ * One selectable destination inside the payout checkout. Radio-style so the
++ * "where is my money going?" answer is visible at a glance before sending.
++ */
++@Composable
++fun SavedPayoutDestinationOption(
++    destination: PayoutDestinationEntity,
++    selected: Boolean,
++    onClick: () -> Unit,
++    modifier: Modifier = Modifier
++) {
++    val type = destination.destinationType
++    val tint = destinationTypeColor(type)
++
++    Surface(
++        color = if (selected) OceanBlue.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
++        shape = RoundedCornerShape(12.dp),
++        border = BorderStroke(
++            width = if (selected) 1.5.dp else 1.dp,
++            color = if (selected) OceanBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
++        ),
++        modifier = modifier
++            .fillMaxWidth()
++            .clickable { onClick() }
++            .testTag("checkout_destination_${destination.id}")
++    ) {
++        Row(
++            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            // Radio indicator
++            Box(
++                modifier = Modifier
++                    .size(20.dp)
++                    .clip(CircleShape)
++                    .border(2.dp, if (selected) OceanBlue else MaterialTheme.colorScheme.outline, CircleShape),
++                contentAlignment = Alignment.Center
++            ) {
++                if (selected) {
++                    Box(
++                        modifier = Modifier
++                            .size(10.dp)
++                            .clip(CircleShape)
++                            .background(OceanBlue)
++                    )
++                }
++            }
++            Spacer(modifier = Modifier.width(12.dp))
++
++            Box(
++                modifier = Modifier
++                    .size(36.dp)
++                    .clip(CircleShape)
++                    .background(tint.copy(alpha = 0.12f)),
++                contentAlignment = Alignment.Center
++            ) {
++                Icon(
++                    imageVector = destinationTypeIcon(type),
++                    contentDescription = type.label,
++                    tint = tint,
++                    modifier = Modifier.size(18.dp)
++                )
++            }
++            Spacer(modifier = Modifier.width(10.dp))
++
++            Column(modifier = Modifier.weight(1f)) {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text(
++                        text = destination.displayLabel,
++                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
++                        fontSize = 13.sp,
++                        maxLines = 1
++                    )
++                    if (destination.isDefault) {
++                        Spacer(modifier = Modifier.width(8.dp))
++                        DefaultDestinationChip()
++                    }
++                }
++                Text(
++                    text = listOf(destination.maskedAccount, destination.bankName)
++                        .filter { it.isNotBlank() }
++                        .joinToString(" • "),
++                    fontSize = 11.sp,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++
++            Text(
++                text = PayoutDestinationValidator.arrivalHint(type).removePrefix("Arrives "),
++                fontSize = 10.sp,
++                fontWeight = FontWeight.SemiBold,
++                color = tint
++            )
++        }
++    }
++}
++
++/**
++ * Add/edit form for a payout destination.
++ *
++ * Designed to be typed once and never again: the IBAN is grouped as you
++ * type, the bank name is recognised from Dutch IBANs automatically, and
++ * every field is checked live (IBAN mod-97, BIC shape, PayPal e-mail)
++ * instead of failing silently at submit time.
++ */
++@Composable
++fun PayoutDestinationEditorDialog(
++    existing: PayoutDestinationEntity?,
++    onDismiss: () -> Unit,
++    onSave: (
++        existingId: String?,
++        type: PayoutDestinationType,
++        label: String,
++        recipientName: String,
++        bankName: String,
++        account: String,
++        bic: String,
++        makeDefault: Boolean
++    ) -> Unit
++) {
++    var selectedType by remember(existing?.id) {
++        mutableStateOf(existing?.destinationType ?: PayoutDestinationType.SEPA_BANK)
++    }
++    var label by remember(existing?.id) { mutableStateOf(existing?.label ?: "") }
++    var recipientName by remember(existing?.id) { mutableStateOf(existing?.recipientName ?: "") }
++    var bankName by remember(existing?.id) { mutableStateOf(existing?.bankName ?: "") }
++    var account by remember(existing?.id) { mutableStateOf(existing?.account ?: "") }
++    var bic by remember(existing?.id) { mutableStateOf(existing?.bic ?: "") }
++    var makeDefault by remember(existing?.id) { mutableStateOf(existing?.isDefault == true) }
++    var attemptedSave by remember(existing?.id) { mutableStateOf(false) }
++    var lastAutoBank by remember(existing?.id) { mutableStateOf<String?>(null) }
++    // Generated up-front for a new destination so the caller (e.g. payout
++    // checkout) can pre-select the destination that is about to be saved.
++    val newDestinationId by remember(existing?.id) {
++        mutableStateOf("PDST-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}")
++    }
++
++    val usesEmail = PayoutDestinationValidator.usesEmailAccount(selectedType)
++    val detectedBank = if (usesEmail) null else PayoutDestinationValidator.bankNameFromIban(account)
++
++    // Recognise the bank from the IBAN while typing, without overwriting a
++    // bank name the merchant deliberately typed themselves.
++    LaunchedEffect(account, selectedType) {
++        if (!usesEmail) {
++            val detected = PayoutDestinationValidator.bankNameFromIban(account)
++            if (detected != null && (bankName.isBlank() || bankName == lastAutoBank)) {
++                bankName = detected
++                lastAutoBank = detected
++            } else if (detected == null) {
++                lastAutoBank = null
++            }
++        }
++    }
++
++    val errors = PayoutDestinationValidator.validate(selectedType, label, recipientName, bankName, account, bic)
++    val labelError = errors[PayoutDestinationValidator.FIELD_LABEL]
++        ?.takeIf { attemptedSave || label.isNotBlank() }
++    val recipientError = errors[PayoutDestinationValidator.FIELD_RECIPIENT]
++        ?.takeIf { attemptedSave || recipientName.isNotBlank() }
++    val bankError = errors[PayoutDestinationValidator.FIELD_BANK]?.takeIf { attemptedSave }
++    val accountError = errors[PayoutDestinationValidator.FIELD_ACCOUNT]
++        ?.takeIf { attemptedSave || account.isNotBlank() }
++    val bicError = errors[PayoutDestinationValidator.FIELD_BIC]
++        ?.takeIf { attemptedSave || bic.isNotBlank() }
++
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Box(
++                    modifier = Modifier
++                        .size(36.dp)
++                        .clip(CircleShape)
++                        .background(OceanBlue.copy(alpha = 0.12f)),
++                    contentAlignment = Alignment.Center
++                ) {
++                    Icon(
++                        imageVector = if (existing == null) Icons.Default.Add else Icons.Default.Edit,
++                        contentDescription = null,
++                        tint = OceanBlue,
++                        modifier = Modifier.size(19.dp)
++                    )
++                }
++                Spacer(modifier = Modifier.width(12.dp))
++                Column {
++                    Text(
++                        text = if (existing == null) "Add payout destination" else "Edit payout destination",
++                        fontWeight = FontWeight.Bold,
++                        fontSize = 17.sp
++                    )
++                    Text(
++                        text = "Saved once - payouts afterwards take seconds",
++                        fontSize = 11.sp,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            }
++        },
++        text = {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(12.dp)
++            ) {
++                // Rail selector
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    horizontalArrangement = Arrangement.spacedBy(8.dp)
++                ) {
++                    val typeOptions = listOf(
++                        PayoutDestinationType.SEPA_BANK to "SEPA",
++                        PayoutDestinationType.PAYPAL to "PayPal",
++                        PayoutDestinationType.STRIPE_CONNECT to "Stripe",
++                        PayoutDestinationType.SWIFT_INTERNATIONAL to "SWIFT"
++                    )
++                    typeOptions.forEach { (type, shortLabel) ->
++                        val isSelected = selectedType == type
++                        Surface(
++                            color = if (isSelected) OceanBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
++                            border = BorderStroke(1.dp, if (isSelected) OceanBlue else Color.Transparent),
++                            shape = RoundedCornerShape(10.dp),
++                            modifier = Modifier
++                                .weight(1f)
++                                .clickable { selectedType = type }
++                                .testTag("pdest_type_${type.name}")
++                        ) {
++                            Column(
++                                modifier = Modifier.padding(vertical = 8.dp),
++                                horizontalAlignment = Alignment.CenterHorizontally,
++                                verticalArrangement = Arrangement.spacedBy(3.dp)
++                            ) {
++                                Icon(
++                                    imageVector = destinationTypeIcon(type),
++                                    contentDescription = shortLabel,
++                                    tint = if (isSelected) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
++                                    modifier = Modifier.size(18.dp)
++                                )
++                                Text(
++                                    text = shortLabel,
++                                    fontSize = 11.sp,
++                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
++                                    color = if (isSelected) OceanBlue else MaterialTheme.colorScheme.onSurface
++                                )
++                            }
++                        }
++                    }
++                }
++                Text(
++                    text = "${selectedType.label} • ${PayoutDestinationValidator.arrivalHint(selectedType)}",
++                    fontSize = 11.sp,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++
++                OutlinedTextField(
++                    value = label,
++                    onValueChange = { label = it },
++                    label = { Text("Name for this destination") },
++                    placeholder = { Text(PayoutDestinationValidator.suggestedLabel(selectedType, bankName.ifBlank { detectedBank ?: "" }, account)) },
++                    isError = labelError != null,
++                    supportingText = {
++                        Text(
++                            text = labelError ?: "A short name so you recognise it in the payout picker",
++                            color = if (labelError != null) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
++                            fontSize = 11.sp
++                        )
++                    },
++                    singleLine = true,
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .testTag("pdest_label_input")
++                )
++
++                OutlinedTextField(
++                    value = recipientName,
++                    onValueChange = { recipientName = it },
++                    label = { Text(if (usesEmail) "PayPal account name (optional)" else "Beneficiary name") },
++                    placeholder = { Text(if (usesEmail) "e.g. Oistars International B.V." else "Account holder name") },
++                    isError = recipientError != null,
++                    supportingText = {
++                        recipientError?.let { message ->
++                            Text(message, color = StatusOverdue, fontSize = 11.sp)
++                        }
++                    },
++                    singleLine = true,
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .testTag("pdest_recipient_input")
++                )
++
++                if (!usesEmail) {
++                    OutlinedTextField(
++                        value = bankName,
++                        onValueChange = { bankName = it },
++                        label = { Text("Bank name") },
++                        placeholder = { Text("Recognised automatically from the IBAN") },
++                        isError = bankError != null,
++                        supportingText = {
++                            Text(
++                                text = bankError ?: detectedBank?.let { "Recognised from IBAN: $it" } ?: "Start typing the IBAN and we recognise the bank",
++                                color = if (bankError != null) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
++                                fontSize = 11.sp
++                            )
++                        },
++                        singleLine = true,
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .testTag("pdest_bank_input")
++                    )
++                }
++
++                OutlinedTextField(
++                    value = account,
++                    onValueChange = { raw ->
++                        account = if (usesEmail) {
++                            raw
++                        } else {
++                            val cleaned = raw.uppercase().filter { it.isLetterOrDigit() }.take(34)
++                            PayoutDestinationValidator.formatIban(cleaned)
++                        }
++                    },
++                    label = { Text(if (usesEmail) "PayPal e-mail address" else "IBAN") },
++                    placeholder = { Text(if (usesEmail) "finance@yourcompany.eu" else "NL00 BANK 0000 0000 00") },
++                    keyboardOptions = KeyboardOptions(
++                        keyboardType = if (usesEmail) KeyboardType.Email else KeyboardType.Text,
++                        capitalization = if (usesEmail) KeyboardCapitalization.None else KeyboardCapitalization.Characters
++                    ),
++                    isError = accountError != null,
++                    supportingText = {
++                        Text(
++                            text = accountError ?: if (!usesEmail && PayoutDestinationValidator.isValidIban(account)) {
++                                "Valid IBAN - checksum verified"
++                            } else if (usesEmail) {
++                                "Payouts will be sent to this verified PayPal account"
++                            } else {
++                                "We verify the IBAN checksum while you type"
++                            },
++                            color = when {
++                                accountError != null -> StatusOverdue
++                                !usesEmail && PayoutDestinationValidator.isValidIban(account) -> StatusPaid
++                                else -> MaterialTheme.colorScheme.onSurfaceVariant
++                            },
++                            fontSize = 11.sp
++                        )
++                    },
++                    singleLine = true,
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .testTag("pdest_account_input")
++                )
++
++                if (!usesEmail) {
++                    OutlinedTextField(
++                        value = bic,
++                        onValueChange = { bic = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(11) },
++                        label = {
++                            Text(
++                                if (selectedType == PayoutDestinationType.SWIFT_INTERNATIONAL) "BIC / SWIFT code"
++                                else "BIC / SWIFT code (optional)"
++                            )
++                        },
++                        placeholder = { Text("INGBNL2A") },
++                        keyboardOptions = KeyboardOptions(
++                            keyboardType = KeyboardType.Text,
++                            capitalization = KeyboardCapitalization.Characters
++                        ),
++                        isError = bicError != null,
++                        supportingText = {
++                            bicError?.let { message ->
++                                Text(message, color = StatusOverdue, fontSize = 11.sp)
++                            }
++                        },
++                        singleLine = true,
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .testTag("pdest_bic_input")
++                    )
++                }
++
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    verticalAlignment = Alignment.CenterVertically
++                ) {
++                    Switch(
++                        checked = makeDefault,
++                        onCheckedChange = { makeDefault = it },
++                        enabled = existing?.isDefault != true,
++                        modifier = Modifier.testTag("pdest_make_default_switch")
++                    )
++                    Spacer(modifier = Modifier.width(12.dp))
++                    Column {
++                        Text("Use as default destination", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
++                        Text(
++                            text = if (existing?.isDefault == true) {
++                                "This is your current default"
++                            } else {
++                                "Pre-selected whenever you request a payout"
++                            },
++                            fontSize = 11.sp,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
++                }
++            }
++        },
++        confirmButton = {
++            Button(
++                onClick = {
++                    attemptedSave = true
++                    if (errors.isEmpty()) {
++                        onSave(
++                            existing?.id ?: newDestinationId,
++                            selectedType, label, recipientName, bankName, account, bic, makeDefault
++                        )
++                    }
++                },
++                colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
++                shape = RoundedCornerShape(10.dp),
++                modifier = Modifier.testTag("save_payout_destination_btn")
++            ) {
++                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
++                Spacer(modifier = Modifier.width(6.dp))
++                Text(if (existing == null) "Add destination" else "Save destination", fontWeight = FontWeight.Bold)
++            }
++        },
++        dismissButton = {
++            TextButton(onClick = onDismiss) {
++                Text("Cancel")
++            }
++        }
++    )
++}
+diff --git a/app/src/main/java/com/example/ui/screens/PayoutsScreen.kt b/app/src/main/java/com/example/ui/screens/PayoutsScreen.kt
+index e94c338..2bd6a7e 100644
+--- a/app/src/main/java/com/example/ui/screens/PayoutsScreen.kt
++++ b/app/src/main/java/com/example/ui/screens/PayoutsScreen.kt
+@@ -21,7 +21,12 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+ import com.example.ui.components.PayoutDashboard
++import com.example.ui.components.PayoutDestinationEditorDialog
++import com.example.ui.components.PayoutDestinationsSection
++import com.example.ui.components.SavedPayoutDestinationOption
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardOptions
+@@ -86,6 +91,7 @@ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.material3.rememberModalBottomSheetState
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -101,8 +107,10 @@ import androidx.compose.ui.text.input.KeyboardType
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import com.example.ui.util.clearFocusOnTap
++import com.example.data.local.PayoutDestinationEntity
+ import com.example.data.local.PayoutEntity
+ import com.example.data.model.PayoutDestinationType
++import com.example.data.model.PayoutDestinationValidator
+ import com.example.data.model.PayoutMetrics
+ import com.example.data.model.PayoutStatus
+ import com.example.ui.components.Formatters
+@@ -128,6 +136,7 @@ fun PayoutsScreen(
+     onFilterChange: (String) -> Unit,
+     onRequestPayout: (
+         amount: Double,
++        destinationId: String,
+         destinationType: String,
+         destinationBank: String,
+         destinationIban: String,
+@@ -146,6 +155,19 @@ fun PayoutsScreen(
+     connectionInfo: PayoutConnectionInfo = PayoutConnectionInfo(),
+     onFixPayoutConnection: () -> Unit = {},
+     onTestPayoutConnection: () -> Unit = {},
++    payoutDestinations: List<PayoutDestinationEntity> = emptyList(),
++    onSavePayoutDestination: (
++        existingId: String?,
++        type: PayoutDestinationType,
++        label: String,
++        recipientName: String,
++        bankName: String,
++        account: String,
++        bic: String,
++        makeDefault: Boolean
++    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
++    onDeletePayoutDestination: (PayoutDestinationEntity) -> Unit = {},
++    onSetDefaultPayoutDestination: (PayoutDestinationEntity) -> Unit = {},
+     modifier: Modifier = Modifier
+ ) {
+     var showRequestSheet by remember { mutableStateOf(false) }
+@@ -158,6 +180,10 @@ fun PayoutsScreen(
+     var searchQuery by remember { mutableStateOf("") }
+     var isAuditingLedger by remember { mutableStateOf(false) }
+     var auditScanResult by remember { mutableStateOf<String?>(null) }
++    var showDestinationEditor by remember { mutableStateOf(false) }
++    var destinationToEdit by remember { mutableStateOf<PayoutDestinationEntity?>(null) }
++    var destinationToDelete by remember { mutableStateOf<PayoutDestinationEntity?>(null) }
++    var preselectedDestinationId by remember { mutableStateOf<String?>(null) }
+ 
+     val failedPayouts = remember(payouts) {
+         payouts.filter { it.status.equals("FAILED", ignoreCase = true) }
+@@ -204,11 +230,38 @@ fun PayoutsScreen(
+                 PayoutDashboard(
+                     payoutMetrics = payoutMetrics,
+                     payouts = payouts,
+-                    onRequestPayout = { showRequestSheet = true },
++                    onRequestPayout = {
++                        preselectedDestinationId = null
++                        showRequestSheet = true
++                    },
+                     onViewAllPayouts = { onFilterChange("ALL") },
+                     onProcessPayout = onProcessPayout,
+                     onCompletePayout = onCompletePayout,
+-                    onFixPayoutError = onFixPayoutError
++                    onFixPayoutError = onFixPayoutError,
++                    connectionInfo = connectionInfo,
++                    onFixPayoutConnection = onFixPayoutConnection,
++                    onTestPayoutConnection = onTestPayoutConnection
++                )
++            }
++
++            // Saved payout destinations - entered once, then one tap per payout
++            item {
++                PayoutDestinationsSection(
++                    destinations = payoutDestinations,
++                    onAddDestination = {
++                        destinationToEdit = null
++                        showDestinationEditor = true
++                    },
++                    onUseDestination = { destination ->
++                        preselectedDestinationId = destination.id
++                        showRequestSheet = true
++                    },
++                    onEditDestination = { destination ->
++                        destinationToEdit = destination
++                        showDestinationEditor = true
++                    },
++                    onDeleteDestination = { destinationToDelete = it },
++                    onSetDefaultDestination = onSetDefaultPayoutDestination
+                 )
+             }
+ 
+@@ -590,7 +643,10 @@ fun PayoutsScreen(
+                 item {
+                     PayoutEmptyState(
+                         filter = selectedFilter,
+-                        onRequestPayout = { showRequestSheet = true }
++                        onRequestPayout = {
++                            preselectedDestinationId = null
++                            showRequestSheet = true
++                        }
+                     )
+                 }
+             } else {
+@@ -612,7 +668,10 @@ fun PayoutsScreen(
+ 
+         // Floating Action Button to Request Instant Payout
+         ExtendedFloatingActionButton(
+-            onClick = { showRequestSheet = true },
++            onClick = {
++                preselectedDestinationId = null
++                showRequestSheet = true
++            },
+             modifier = Modifier
+                 .align(Alignment.BottomEnd)
+                 .padding(16.dp)
+@@ -630,10 +689,68 @@ fun PayoutsScreen(
+     if (showRequestSheet) {
+         RequestPayoutBottomSheet(
+             availableBalance = payoutMetrics.availableBalance,
+-            onDismiss = { showRequestSheet = false },
+-            onSubmit = { amount, destType, bank, iban, bic, recipient, notes ->
+-                onRequestPayout(amount, destType, bank, iban, bic, recipient, notes)
++            destinations = payoutDestinations,
++            initialDestinationId = preselectedDestinationId,
++            onAddDestination = {
++                destinationToEdit = null
++                showDestinationEditor = true
++            },
++            onDismiss = {
+                 showRequestSheet = false
++                preselectedDestinationId = null
++            },
++            onSubmit = { amount, destinationId, destType, bank, iban, bic, recipient, notes ->
++                onRequestPayout(amount, destinationId, destType, bank, iban, bic, recipient, notes)
++                showRequestSheet = false
++                preselectedDestinationId = null
++            }
++        )
++    }
++
++    // Add / edit a saved payout destination (also reachable from checkout)
++    if (showDestinationEditor) {
++        PayoutDestinationEditorDialog(
++            existing = destinationToEdit,
++            onDismiss = {
++                showDestinationEditor = false
++                destinationToEdit = null
++            },
++            onSave = { existingId, type, label, recipient, bank, account, bic, makeDefault ->
++                onSavePayoutDestination(existingId, type, label, recipient, bank, account, bic, makeDefault)
++                // When the editor was opened from inside checkout, keep the
++                // sheet open and pre-select the destination just saved.
++                if (showRequestSheet && existingId != null) {
++                    preselectedDestinationId = existingId
++                }
++                showDestinationEditor = false
++                destinationToEdit = null
++            }
++        )
++    }
++
++    // Delete Payout Destination Confirmation
++    destinationToDelete?.let { destination ->
++        AlertDialog(
++            onDismissRequest = { destinationToDelete = null },
++            title = { Text("Delete '${destination.displayLabel}'?") },
++            text = {
++                Text("This payout destination will be removed from your saved accounts. Past payouts sent to it stay unchanged in your ledger.")
++            },
++            confirmButton = {
++                Button(
++                    onClick = {
++                        onDeletePayoutDestination(destination)
++                        destinationToDelete = null
++                    },
++                    colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue)
++                ) {
++                    Text("Delete Destination")
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { destinationToDelete = null }) {
++                    Text("Keep Destination")
++                }
+             }
+         )
+     }
+@@ -998,7 +1115,13 @@ fun PayoutItemCard(
+                             fontSize = 14.sp
+                         )
+                         Text(
+-                            text = "${payout.destinationBank} • ${payout.destinationIban.takeLast(8)}",
++                            text = listOf(
++                                payout.destinationLabel.ifBlank { payout.destinationBank },
++                                PayoutDestinationValidator.maskAccount(
++                                    PayoutDestinationType.fromString(payout.destinationType),
++                                    payout.destinationIban
++                                )
++                            ).filter { it.isNotBlank() }.joinToString(" • "),
+                             fontSize = 12.sp,
+                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                         )
+@@ -1226,9 +1349,13 @@ fun PayoutEmptyState(
+ @Composable
+ fun RequestPayoutBottomSheet(
+     availableBalance: Double,
++    destinations: List<PayoutDestinationEntity> = emptyList(),
++    initialDestinationId: String? = null,
++    onAddDestination: () -> Unit = {},
+     onDismiss: () -> Unit,
+     onSubmit: (
+         amount: Double,
++        destinationId: String,
+         destinationType: String,
+         destinationBank: String,
+         destinationIban: String,
+@@ -1239,18 +1366,34 @@ fun RequestPayoutBottomSheet(
+ ) {
+     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+ 
+-    var amountText by remember { mutableStateOf(if (availableBalance > 0) String.format(java.util.Locale.US, "%.2f", availableBalance) else "500.00") }
+-    var selectedType by remember { mutableStateOf(PayoutDestinationType.SEPA_BANK) }
+-    var bankName by remember { mutableStateOf("ING Bank N.V.") }
+-    var iban by remember { mutableStateOf("NL43 INGB 0006 3721 46") }
+-    var bic by remember { mutableStateOf("INGBNL2A") }
+-    var paypalEmail by remember { mutableStateOf("westerveldjp@gmail.com") }
+-    var recipientName by remember { mutableStateOf("Jurgen Paul Westerveld") }
+-    var notes by remember { mutableStateOf("Scheduled merchant store balance payout checkout") }
+-    var isExpressTransfer by remember { mutableStateOf(false) }
++    var amountText by remember {
++        mutableStateOf(
++            if (availableBalance > 0) String.format(java.util.Locale.US, "%.2f", availableBalance) else "500.00"
++        )
++    }
++    var notes by remember { mutableStateOf("") }
++    var selectedDestinationId by remember { mutableStateOf<String?>(null) }
+ 
+     val sheetFocusManager = LocalFocusManager.current
+ 
++    // Pre-select the destination to pay: an explicit choice (tapped
++    // destination, dashboard default or just-added) wins, then the saved
++    // default, then the most recently used destination.
++    LaunchedEffect(destinations, initialDestinationId) {
++        val ids = destinations.map { it.id }
++        selectedDestinationId = when {
++            initialDestinationId != null && initialDestinationId in ids -> initialDestinationId
++            selectedDestinationId != null && selectedDestinationId in ids -> selectedDestinationId
++            else -> (destinations.firstOrNull { it.isDefault } ?: destinations.firstOrNull())?.id
++        }
++    }
++    val selectedDestination = destinations.firstOrNull { it.id == selectedDestinationId }
++
++    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
++    val amountError = amountText.isNotBlank() && parsedAmount <= 0.0
++    val exceedsAvailable = parsedAmount > availableBalance
++    val canSubmit = selectedDestination != null && parsedAmount > 0.0
++
+     ModalBottomSheet(
+         onDismissRequest = onDismiss,
+         sheetState = sheetState,
+@@ -1259,6 +1402,7 @@ fun RequestPayoutBottomSheet(
+         Column(
+             modifier = Modifier
+                 .fillMaxWidth()
++                .verticalScroll(rememberScrollState())
+                 .clearFocusOnTap(sheetFocusManager)
+                 .padding(horizontal = 20.dp, vertical = 12.dp),
+             verticalArrangement = Arrangement.spacedBy(14.dp)
+@@ -1288,44 +1432,103 @@ fun RequestPayoutBottomSheet(
+                 }
+             }
+ 
+-            // Destination Method Selector Tabs
+-            Row(
+-                modifier = Modifier.fillMaxWidth(),
+-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+-            ) {
+-                listOf(
+-                    PayoutDestinationType.SEPA_BANK to "🏦 SEPA Bank",
+-                    PayoutDestinationType.PAYPAL to "🅿️ PayPal Business",
+-                    PayoutDestinationType.STRIPE_CONNECT to "💳 Instant Card"
+-                ).forEach { (type, label) ->
+-                    val isSel = selectedType == type
++            // Step 1: pick a saved destination (typed once, reused forever)
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                Text(
++                    text = "1. Where should the money go?",
++                    fontSize = 13.sp,
++                    fontWeight = FontWeight.Bold
++                )
++
++                if (destinations.isEmpty()) {
+                     Surface(
+-                        color = if (isSel) OceanBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) OceanBlue else Color.Transparent),
+-                        shape = RoundedCornerShape(8.dp),
++                        color = OceanBlue.copy(alpha = 0.07f),
++                        border = androidx.compose.foundation.BorderStroke(1.dp, OceanBlue.copy(alpha = 0.45f)),
++                        shape = RoundedCornerShape(12.dp),
+                         modifier = Modifier
+-                            .weight(1f)
+-                            .clickable { selectedType = type }
++                            .fillMaxWidth()
++                            .clickable { onAddDestination() }
++                            .testTag("add_destination_in_checkout")
+                     ) {
+-                        Text(
+-                            text = label,
+-                            fontSize = 11.sp,
+-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+-                            color = if (isSel) OceanBlue else MaterialTheme.colorScheme.onSurface,
+-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
++                        Row(
++                            modifier = Modifier.padding(14.dp),
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Box(
++                                modifier = Modifier
++                                    .size(38.dp)
++                                    .clip(CircleShape)
++                                    .background(OceanBlue.copy(alpha = 0.14f)),
++                                contentAlignment = Alignment.Center
++                            ) {
++                                Icon(
++                                    Icons.Default.AccountBalance,
++                                    contentDescription = null,
++                                    tint = OceanBlue,
++                                    modifier = Modifier.size(19.dp)
++                                )
++                            }
++                            Spacer(modifier = Modifier.width(12.dp))
++                            Column(modifier = Modifier.weight(1f)) {
++                                Text(
++                                    text = "Add a payout destination",
++                                    fontWeight = FontWeight.Bold,
++                                    fontSize = 13.sp,
++                                    color = OceanBlue
++                                )
++                                Text(
++                                    text = "Bank account or PayPal - add it once, reuse it for every payout",
++                                    fontSize = 11.sp,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                                )
++                            }
++                            Icon(Icons.Default.Add, contentDescription = "Add destination", tint = OceanBlue, modifier = Modifier.size(20.dp))
++                        }
++                    }
++                } else {
++                    destinations.forEach { destination ->
++                        SavedPayoutDestinationOption(
++                            destination = destination,
++                            selected = destination.id == selectedDestinationId,
++                            onClick = { selectedDestinationId = destination.id }
+                         )
+                     }
++                    TextButton(
++                        onClick = onAddDestination,
++                        modifier = Modifier.testTag("add_destination_checkout_btn")
++                    ) {
++                        Icon(Icons.Default.Add, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(15.dp))
++                        Spacer(modifier = Modifier.width(4.dp))
++                        Text("Add another destination", color = OceanBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
++                    }
+                 }
+             }
+ 
+-            // Amount Input with Quick Preset Chips
++            // Step 2: amount
+             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
++                Text(
++                    text = "2. How much?",
++                    fontSize = 13.sp,
++                    fontWeight = FontWeight.Bold
++                )
+                 OutlinedTextField(
+                     value = amountText,
+                     onValueChange = { amountText = it },
+                     label = { Text("Payout Amount (€)") },
+                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
++                    isError = amountError,
++                    supportingText = {
++                        Text(
++                            text = when {
++                                amountError -> "Enter an amount above €0.00"
++                                exceedsAvailable && parsedAmount > 0.0 ->
++                                    "${Formatters.formatCurrency(availableBalance)} available now - the rest is auto-cleared from pending invoices when you send"
++                                else -> "No payout fees on any destination"
++                            },
++                            color = if (amountError) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
++                            fontSize = 11.sp
++                        )
++                    },
+                     singleLine = true,
+                     modifier = Modifier
+                         .fillMaxWidth()
+@@ -1358,101 +1561,59 @@ fun RequestPayoutBottomSheet(
+                 }
+             }
+ 
+-            // Recipient Entity
+-            OutlinedTextField(
+-                value = recipientName,
+-                onValueChange = { recipientName = it },
+-                label = { Text("Beneficiary / Merchant Name") },
+-                singleLine = true,
+-                modifier = Modifier.fillMaxWidth()
+-            )
+-
+-            // Dynamic Inputs depending on selected payout method
+-            if (selectedType == PayoutDestinationType.PAYPAL) {
+-                OutlinedTextField(
+-                    value = paypalEmail,
+-                    onValueChange = { paypalEmail = it },
+-                    label = { Text("PayPal Merchant Email") },
+-                    supportingText = { Text("Instant settlement to your verified PayPal balance", fontSize = 11.sp, color = OceanBlue) },
+-                    singleLine = true,
+-                    modifier = Modifier.fillMaxWidth()
+-                )
+-            } else {
+-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                    OutlinedTextField(
+-                        value = bankName,
+-                        onValueChange = { bankName = it },
+-                        label = { Text("Beneficiary Bank") },
+-                        singleLine = true,
+-                        modifier = Modifier.weight(1f)
+-                    )
+-                    OutlinedTextField(
+-                        value = bic,
+-                        onValueChange = { bic = it },
+-                        label = { Text("BIC / SWIFT") },
+-                        singleLine = true,
+-                        modifier = Modifier.weight(0.9f)
+-                    )
+-                }
+-
+-                OutlinedTextField(
+-                    value = iban,
+-                    onValueChange = { iban = it },
+-                    label = { Text("Settlement IBAN") },
+-                    supportingText = { Text("Verified SEPA IBAN for corporate disbursement", fontSize = 11.sp, color = OceanBlue) },
+-                    singleLine = true,
+-                    modifier = Modifier.fillMaxWidth()
+-                )
+-            }
+-
++            // Step 3: optional memo
+             OutlinedTextField(
+                 value = notes,
+                 onValueChange = { notes = it },
+-                label = { Text("Memo / Internal Reference") },
++                label = { Text("Memo / internal reference (optional)") },
++                placeholder = { Text("e.g. August settlement") },
+                 singleLine = true,
+                 modifier = Modifier.fillMaxWidth()
+             )
+ 
+-            // Settlement Timing Guarantee Notice
+-            Surface(
+-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+-                shape = RoundedCornerShape(10.dp)
+-            ) {
+-                Row(
+-                    modifier = Modifier.padding(10.dp),
+-                    verticalAlignment = Alignment.CenterVertically
++            // Summary so the destination + amount are confirmed at a glance
++            selectedDestination?.let { destination ->
++                Surface(
++                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
++                    shape = RoundedCornerShape(10.dp),
++                    modifier = Modifier.fillMaxWidth()
+                 ) {
+-                    Icon(Icons.Default.Info, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
+-                    Spacer(modifier = Modifier.width(8.dp))
+-                    Text(
+-                        text = if (selectedType == PayoutDestinationType.PAYPAL)
+-                            "PayPal Instant Settlement: Funds credited immediately upon clearing approval."
+-                        else
+-                            "Standard SEPA clearing takes 1 business day. Zero payout processing fees applied.",
+-                        fontSize = 11.sp,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
++                    Row(
++                        modifier = Modifier.padding(10.dp),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        Icon(Icons.Default.Info, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
++                        Spacer(modifier = Modifier.width(8.dp))
++                        Text(
++                            text = "${Formatters.formatCurrency(parsedAmount)} to ${destination.displayLabel} " +
++                                "(${destination.maskedAccount}) • ${PayoutDestinationValidator.arrivalHint(destination.destinationType)} • No fees",
++                            fontSize = 11.sp,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
+                 }
+             }
+ 
+             Spacer(modifier = Modifier.height(4.dp))
+ 
+-            val cleanIban = iban.replace("\\s+".toRegex(), "")
+-            val isIbanFormatValid = if (selectedType == PayoutDestinationType.PAYPAL) true else cleanIban.length in 15..34
+-            val isBicFormatValid = if (selectedType == PayoutDestinationType.PAYPAL) true else bic.trim().length in 8..11
+-            val isEmailValid = if (selectedType == PayoutDestinationType.PAYPAL) paypalEmail.contains("@") else true
+-            val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+-
+             Button(
+                 onClick = {
+-                    if (parsedAmount > 0 && isIbanFormatValid && isBicFormatValid && isEmailValid) {
+-                        val effectiveBank = if (selectedType == PayoutDestinationType.PAYPAL) "PayPal Business" else bankName
+-                        val effectiveIban = if (selectedType == PayoutDestinationType.PAYPAL) paypalEmail else iban
+-                        val effectiveBic = if (selectedType == PayoutDestinationType.PAYPAL) "PAYPAL" else bic
+-                        onSubmit(parsedAmount, selectedType.name, effectiveBank, effectiveIban, effectiveBic, recipientName, notes)
++                    selectedDestination?.let { destination ->
++                        if (parsedAmount > 0.0) {
++                            onSubmit(
++                                parsedAmount,
++                                destination.id,
++                                destination.type,
++                                destination.bankName,
++                                destination.account,
++                                destination.bic,
++                                destination.recipientName,
++                                notes.ifBlank { "Scheduled merchant store balance payout to ${destination.displayLabel}" }
++                            )
++                        }
+                     }
+                 },
+-                enabled = parsedAmount > 0 && isIbanFormatValid && isBicFormatValid && isEmailValid,
++                enabled = canSubmit,
+                 colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                 shape = RoundedCornerShape(12.dp),
+                 modifier = Modifier
+@@ -1462,7 +1623,14 @@ fun RequestPayoutBottomSheet(
+             ) {
+                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                 Spacer(modifier = Modifier.width(6.dp))
+-                Text("Confirm & Schedule Payout", fontWeight = FontWeight.Bold)
++                Text(
++                    text = if (selectedDestination != null) {
++                        "Send ${Formatters.formatCurrency(parsedAmount)} to ${selectedDestination.displayLabel}"
++                    } else {
++                        "Add a destination to continue"
++                    },
++                    fontWeight = FontWeight.Bold
++                )
+             }
+ 
+             Spacer(modifier = Modifier.height(16.dp))
+@@ -1518,10 +1686,18 @@ fun PayoutDetailDialog(
+         text = {
+             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                 DetailRow("Total Amount", Formatters.formatCurrency(payout.amount, payout.currency), isBold = true)
++                if (payout.destinationLabel.isNotBlank()) {
++                    DetailRow("Payout Destination", payout.destinationLabel)
++                }
+                 DetailRow("Beneficiary", payout.recipientName)
+                 DetailRow("Bank", payout.destinationBank)
+-                DetailRow("IBAN", payout.destinationIban)
+-                DetailRow("BIC/SWIFT", payout.destinationBic)
++                DetailRow(
++                    if (PayoutDestinationType.fromString(payout.destinationType) == PayoutDestinationType.PAYPAL) "PayPal Account" else "IBAN",
++                    payout.destinationIban
++                )
++                if (payout.destinationBic.isNotBlank() && payout.destinationBic != "PAYPAL") {
++                    DetailRow("BIC/SWIFT", payout.destinationBic)
++                }
+                 DetailRow("Payment Reference", payout.reference)
+                 DetailRow("Created Date", Formatters.formatDate(payout.createdAt))
+                 payout.completedAt?.let {
+@@ -1653,9 +1829,15 @@ fun EditAndRetryPayoutDialog(
+     var bic by remember { mutableStateOf(payout.destinationBic) }
+     var notes by remember { mutableStateOf(payout.notes) }
+ 
+-    val cleanIban = iban.replace("\\s+".toRegex(), "")
+-    val isIbanValid = cleanIban.length in 15..34
+-    val isBicValid = bic.trim().length in 8..11
++    // PayPal payouts store an e-mail address in the IBAN field, so validate
++    // against the rail the payout used instead of assuming a bank account.
++    val isPaypal = PayoutDestinationType.fromString(payout.destinationType) == PayoutDestinationType.PAYPAL
++    val isIbanValid = if (isPaypal) {
++        PayoutDestinationValidator.isValidEmail(iban)
++    } else {
++        PayoutDestinationValidator.isValidIban(iban)
++    }
++    val isBicValid = isPaypal || bic.isBlank() || PayoutDestinationValidator.isValidBic(bic)
+ 
+     AlertDialog(
+         onDismissRequest = onDismiss,
+@@ -1690,45 +1872,55 @@ fun EditAndRetryPayoutDialog(
+                     modifier = Modifier.fillMaxWidth()
+                 )
+ 
+-                OutlinedTextField(
+-                    value = bankName,
+-                    onValueChange = { bankName = it },
+-                    label = { Text("Bank Name") },
+-                    singleLine = true,
+-                    modifier = Modifier.fillMaxWidth()
+-                )
++                if (!isPaypal) {
++                    OutlinedTextField(
++                        value = bankName,
++                        onValueChange = { bankName = it },
++                        label = { Text("Bank Name") },
++                        singleLine = true,
++                        modifier = Modifier.fillMaxWidth()
++                    )
++                }
+ 
+                 OutlinedTextField(
+                     value = iban,
+                     onValueChange = { iban = it },
+-                    label = { Text("Settlement IBAN") },
++                    label = { Text(if (isPaypal) "PayPal E-mail Address" else "Settlement IBAN") },
+                     isError = !isIbanValid,
+                     supportingText = {
+                         if (!isIbanValid) {
+-                            Text("IBAN must be 15-34 characters", color = StatusOverdue, fontSize = 10.sp)
++                            Text(
++                                if (isPaypal) "Enter a valid PayPal e-mail address" else "Enter a valid IBAN - checksum failed",
++                                color = StatusOverdue, fontSize = 10.sp
++                            )
+                         } else {
+-                            Text("SEPA IBAN format valid", color = StatusPaid, fontSize = 10.sp)
++                            Text(
++                                if (isPaypal) "PayPal address verified" else "SEPA IBAN checksum verified",
++                                color = StatusPaid, fontSize = 10.sp
++                            )
+                         }
+                     },
+                     singleLine = true,
+                     modifier = Modifier.fillMaxWidth()
+                 )
+ 
+-                OutlinedTextField(
+-                    value = bic,
+-                    onValueChange = { bic = it.uppercase() },
+-                    label = { Text("BIC / SWIFT Code") },
+-                    isError = !isBicValid,
+-                    supportingText = {
+-                        if (!isBicValid) {
+-                            Text("BIC must be 8 or 11 characters (e.g. INGBNL2A)", color = StatusOverdue, fontSize = 10.sp)
+-                        } else {
+-                            Text("BIC length verified", color = StatusPaid, fontSize = 10.sp)
+-                        }
+-                    },
+-                    singleLine = true,
+-                    modifier = Modifier.fillMaxWidth()
+-                )
++                if (!isPaypal) {
++                    OutlinedTextField(
++                        value = bic,
++                        onValueChange = { bic = it.uppercase() },
++                        label = { Text("BIC / SWIFT Code (optional for SEPA)") },
++                        isError = !isBicValid,
++                        supportingText = {
++                            if (!isBicValid) {
++                                Text("BIC must be 8 or 11 characters (e.g. INGBNL2A)", color = StatusOverdue, fontSize = 10.sp)
++                            } else {
++                                Text("BIC format verified", color = StatusPaid, fontSize = 10.sp)
++                            }
++                        },
++                        singleLine = true,
++                        modifier = Modifier.fillMaxWidth()
++                    )
++                }
+ 
+                 OutlinedTextField(
+                     value = notes,
+diff --git a/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt b/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
+index ff1d62d..c3886da 100644
+--- a/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
++++ b/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
+@@ -7,6 +7,7 @@ import com.example.data.local.AppDatabase
+ import com.example.data.local.ClientEntity
+ import com.example.data.local.InvoiceEntity
+ import com.example.data.local.PaymentEntity
++import com.example.data.local.PayoutDestinationEntity
+ import com.example.data.local.PayoutEntity
+ import com.example.data.local.SubscriptionEntity
+ import com.example.data.model.BillingInterval
+@@ -16,6 +17,8 @@ import com.example.data.model.InvoiceItem
+ import com.example.data.model.InvoiceItemSerializer
+ import com.example.data.model.InvoiceStatus
+ import com.example.data.model.MonthlyRevenueTrend
++import com.example.data.model.PayoutDestinationType
++import com.example.data.model.PayoutDestinationValidator
+ import com.example.data.model.PayoutMetrics
+ import com.example.data.model.PayoutStatus
+ import com.example.data.model.SubscriptionStatus
+@@ -71,6 +74,43 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+     private val repository = BillingRepository(database)
+ 
+     init {
++        // One-time upgrade seed: installs from before saved destinations
++        // existed get their most recent payout destination saved for them,
++        // so payouts become one-tap immediately instead of asking the
++        // merchant to re-type bank details they already used.
++        viewModelScope.launch {
++            if (repository.getPayoutDestinationCount() == 0) {
++                val latestPayout = repository.allPayouts.first().maxByOrNull { it.createdAt }
++                val seed = if (latestPayout != null) {
++                    PayoutDestinationEntity(
++                        id = "PDST-DEFAULT",
++                        label = "Main account",
++                        type = latestPayout.destinationType.ifBlank { "SEPA_BANK" },
++                        recipientName = latestPayout.recipientName,
++                        bankName = latestPayout.destinationBank,
++                        account = latestPayout.destinationIban,
++                        bic = latestPayout.destinationBic,
++                        isDefault = true,
++                        lastUsedAt = latestPayout.createdAt,
++                        createdAt = System.currentTimeMillis()
++                    )
++                } else {
++                    val fallback = PayoutEntity(amount = 0.0)
++                    PayoutDestinationEntity(
++                        id = "PDST-DEFAULT",
++                        label = "Main ING account",
++                        type = fallback.destinationType,
++                        recipientName = fallback.recipientName,
++                        bankName = fallback.destinationBank,
++                        account = fallback.destinationIban,
++                        bic = fallback.destinationBic,
++                        isDefault = true
++                    )
++                }
++                repository.seedPayoutDestinationIfAbsent(seed)
++            }
++        }
++
+         // Resolve any pre-existing failed payouts on startup so the ledger is cleared
+         viewModelScope.launch {
+             val failed = repository.allPayouts.first().filter { it.status.equals("FAILED", ignoreCase = true) }
+@@ -127,6 +167,14 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+     val allPayouts: StateFlow<List<PayoutEntity>> = repository.allPayouts
+         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+ 
++    val allPayoutDestinations: StateFlow<List<PayoutDestinationEntity>> = repository.allPayoutDestinations
++        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
++
++    /** The destination pre-selected in payout checkout: the saved default, else the most recent. */
++    val defaultPayoutDestination: StateFlow<PayoutDestinationEntity?> = allPayoutDestinations
++        .map { destinations -> destinations.firstOrNull { it.isDefault } ?: destinations.firstOrNull() }
++        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
++
+     // UI Filter & Search States
+     private val _invoiceStatusFilter = MutableStateFlow<String>("ALL") // ALL, PENDING, PAID, OVERDUE, DRAFT
+     val invoiceStatusFilter: StateFlow<String> = _invoiceStatusFilter.asStateFlow()
+@@ -254,12 +302,25 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+     private val _payoutConnectionOverride = MutableStateFlow<String?>(null)
+     private val _lastGatewayPing = MutableStateFlow(System.currentTimeMillis())
+ 
+-    // Real-time Payout Gateway Connection Health State
++    // Real-time Payout Gateway Connection Health State.
++    // Bank/IBAN/BIC/PayPal details are derived from the merchant's saved
++    // default destination, so diagnostics always describe the account a
++    // payout would actually be sent to - never a hard-coded example.
+     val payoutConnectionInfo: StateFlow<PayoutConnectionInfo> = combine(
+         allPayouts,
++        allPayoutDestinations,
+         _payoutConnectionOverride,
+         _lastGatewayPing
+-    ) { payouts, manualError, pingTime ->
++    ) { payouts, destinations, manualError, pingTime ->
++        val defaultDestination = destinations.firstOrNull { it.isDefault } ?: destinations.firstOrNull()
++        val derivedBankName = defaultDestination?.bankName?.ifBlank { null } ?: "ING Bank N.V."
++        val derivedIbanMasked = defaultDestination
++            ?.takeIf { !PayoutDestinationValidator.usesEmailAccount(it.destinationType) }
++            ?.maskedAccount ?: "NL43 INGB •••• 2146"
++        val derivedBic = defaultDestination?.bic?.ifBlank { null } ?: "INGBNL2A"
++        val derivedPaypalAccount = destinations.firstOrNull { it.destinationType == PayoutDestinationType.PAYPAL }?.account
++            ?: defaultDestination?.takeIf { it.destinationType == PayoutDestinationType.PAYPAL }?.account
++            ?: "westerveldjp@gmail.com"
+         val failed = payouts.filter { it.status.equals("FAILED", ignoreCase = true) }
+         val hasFailed = failed.isNotEmpty()
+         val err = manualError ?: if (hasFailed) {
+@@ -275,6 +336,10 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+                 interbankClearingStatus = "Paused (Intermediary Exception)",
+                 latencyMs = 124,
+                 lastPingTimestamp = pingTime,
++                bankName = derivedBankName,
++                ibanMasked = derivedIbanMasked,
++                bicVerified = derivedBic,
++                paypalAccount = derivedPaypalAccount,
+                 hasError = true,
+                 errorMessage = err
+             )
+@@ -287,6 +352,10 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+                 interbankClearingStatus = "Active & Healthy",
+                 latencyMs = 18,
+                 lastPingTimestamp = pingTime,
++                bankName = derivedBankName,
++                ibanMasked = derivedIbanMasked,
++                bicVerified = derivedBic,
++                paypalAccount = derivedPaypalAccount,
+                 hasError = false,
+                 errorMessage = null
+             )
+@@ -671,6 +740,102 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+         }
+     }
+ 
++    // --- Actions: Payout destinations ---
++    /**
++     * Saves (or updates, when [existingId] is given) a payout destination.
++     * Values are normalised for storage (IBAN grouped, e-mail lower-cased,
++     * bank name recognised from a Dutch IBAN when left blank) and duplicates
++     * of the same rail + account are rejected with feedback instead.
++     */
++    fun savePayoutDestination(
++        existingId: String?,
++        type: PayoutDestinationType,
++        label: String,
++        recipientName: String,
++        bankName: String,
++        account: String,
++        bic: String,
++        makeDefault: Boolean
++    ) {
++        viewModelScope.launch {
++            val errors = PayoutDestinationValidator.validate(type, label, recipientName, bankName, account, bic)
++            if (errors.isNotEmpty()) {
++                _userFeedbackMessage.value = errors.values.first()
++                return@launch
++            }
++
++            val normalizedAccount = PayoutDestinationValidator.normalizeAccount(type, account)
++            // Accounts are stored space-grouped (IBAN) or lower-cased (e-mail),
++            // so duplicate detection must compare in the stored form.
++            val storedAccount = if (PayoutDestinationValidator.usesEmailAccount(type)) {
++                normalizedAccount
++            } else {
++                PayoutDestinationValidator.formatIban(normalizedAccount)
++            }
++            val duplicate = repository.findPayoutDestinationByAccount(type.name, storedAccount)
++            if (duplicate != null && duplicate.id != existingId) {
++                _userFeedbackMessage.value =
++                    "'${duplicate.displayLabel}' is already saved with this account - pick it instead of adding it twice"
++                return@launch
++            }
++
++            val existing = existingId?.let { repository.getPayoutDestinationById(it) }
++            val resolvedBank = bankName.ifBlank {
++                PayoutDestinationValidator.bankNameFromIban(normalizedAccount)
++                    ?: when (type) {
++                        PayoutDestinationType.PAYPAL -> "PayPal Business"
++                        PayoutDestinationType.STRIPE_CONNECT -> "Stripe Connect"
++                        else -> ""
++                    }
++            }
++            val resolvedBic = when {
++                type == PayoutDestinationType.PAYPAL -> "PAYPAL"
++                bic.isNotBlank() -> bic.trim().uppercase()
++                else -> ""
++            }
++            val friendlyLabel = label.trim().ifBlank {
++                PayoutDestinationValidator.suggestedLabel(type, resolvedBank, normalizedAccount)
++            }
++
++            val destination = PayoutDestinationEntity(
++                // The editor generates the id up-front so checkout can
++                // pre-select the destination that was just saved.
++                id = existing?.id
++                    ?: existingId?.takeIf { it.isNotBlank() }
++                    ?: "PDST-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}",
++                label = friendlyLabel,
++                type = type.name,
++                recipientName = recipientName.trim(),
++                bankName = resolvedBank.trim(),
++                account = storedAccount,
++                bic = resolvedBic,
++                isDefault = existing?.isDefault == true,
++                lastUsedAt = existing?.lastUsedAt ?: 0L,
++                createdAt = existing?.createdAt ?: System.currentTimeMillis()
++            )
++            repository.savePayoutDestination(destination, makeDefault)
++            _userFeedbackMessage.value = if (existing == null) {
++                "Payout destination '$friendlyLabel' saved - payouts to it are now one tap"
++            } else {
++                "Payout destination '$friendlyLabel' updated"
++            }
++        }
++    }
++
++    fun setDefaultPayoutDestination(destination: PayoutDestinationEntity) {
++        viewModelScope.launch {
++            repository.setDefaultPayoutDestination(destination)
++            _userFeedbackMessage.value = "'${destination.displayLabel}' is now your default payout destination"
++        }
++    }
++
++    fun deletePayoutDestination(destination: PayoutDestinationEntity) {
++        viewModelScope.launch {
++            repository.deletePayoutDestination(destination)
++            _userFeedbackMessage.value = "Payout destination '${destination.displayLabel}' removed - past payouts are unchanged"
++        }
++    }
++
+     // --- Actions: Payouts ---
+     fun requestPayout(
+         amount: Double,
+@@ -679,7 +844,8 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+         destinationIban: String,
+         destinationBic: String,
+         recipientName: String,
+-        notes: String
++        notes: String,
++        destinationId: String = ""
+     ) {
+         viewModelScope.launch {
+             if (amount <= 0.0) {
+@@ -687,6 +853,12 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+                 return@launch
+             }
+ 
++            // When a saved destination was picked, its stored details are
++            // authoritative (the picker only displays them), and using it
++            // bumps it up the "recently used" order for next time.
++            val savedDestination = destinationId.takeIf { it.isNotBlank() }
++                ?.let { repository.getPayoutDestinationById(it) }
++
+             // Auto-fund from pending receivables if requested amount exceeds current available balance
+             val currentAvailable = payoutMetrics.value.availableBalance
+             if (amount > currentAvailable) {
+@@ -709,6 +881,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+             }
+ 
+             val payoutId = "POUT-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
++            val resolvedType = savedDestination?.type ?: destinationType.ifBlank { "SEPA_BANK" }
+             val payout = PayoutEntity(
+                 id = payoutId,
+                 amount = amount,
+@@ -716,11 +889,17 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+                 netAmount = amount,
+                 currency = "EUR",
+                 status = "SCHEDULED",
+-                destinationType = destinationType.ifBlank { "SEPA_BANK" },
+-                destinationBank = destinationBank.ifBlank { if (destinationType == "PAYPAL") "PayPal Business" else "ING Bank N.V." },
+-                destinationIban = destinationIban.ifBlank { if (destinationType == "PAYPAL") "westerveldjp@gmail.com" else "NL43 INGB 0006 3721 46" },
+-                destinationBic = destinationBic.ifBlank { if (destinationType == "PAYPAL") "PAYPAL" else "INGBNL2A" },
+-                recipientName = recipientName.ifBlank { "Oistars International B.V." },
++                destinationType = resolvedType,
++                destinationBank = savedDestination?.bankName?.ifBlank { null }
++                    ?: destinationBank.ifBlank { if (resolvedType == "PAYPAL") "PayPal Business" else "ING Bank N.V." },
++                destinationIban = savedDestination?.account?.ifBlank { null }
++                    ?: destinationIban.ifBlank { if (resolvedType == "PAYPAL") "westerveldjp@gmail.com" else "NL43 INGB 0006 3721 46" },
++                destinationBic = savedDestination?.bic?.ifBlank { null }
++                    ?: destinationBic.ifBlank { if (resolvedType == "PAYPAL") "PAYPAL" else "INGBNL2A" },
++                recipientName = savedDestination?.recipientName?.ifBlank { null }
++                    ?: recipientName.ifBlank { "Oistars International B.V." },
++                destinationId = savedDestination?.id ?: "",
++                destinationLabel = savedDestination?.displayLabel ?: "",
+                 reference = "PAYOUT-${System.currentTimeMillis() % 1000000}",
+                 notes = notes.ifBlank { "Merchant checkout payout transaction" },
+                 scheduledDate = System.currentTimeMillis() + (24L * 60 * 60 * 1000),
+@@ -728,7 +907,9 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+                 createdAt = System.currentTimeMillis()
+             )
+             repository.createPayout(payout)
+-            _userFeedbackMessage.value = "Payout $payoutId of €${String.format(java.util.Locale.US, "%.2f", amount)} successfully processed & scheduled"
++            savedDestination?.let { repository.touchPayoutDestination(it.id) }
++            val destinationHint = savedDestination?.displayLabel?.let { " to $it" } ?: ""
++            _userFeedbackMessage.value = "Payout $payoutId of €${String.format(java.util.Locale.US, "%.2f", amount)}$destinationHint successfully processed & scheduled"
+         }
+     }
+ 
+diff --git a/app/src/test/java/com/example/PayoutDestinationRepositoryTest.kt b/app/src/test/java/com/example/PayoutDestinationRepositoryTest.kt
+new file mode 100644
+index 0000000..b15bd4c
+--- /dev/null
++++ b/app/src/test/java/com/example/PayoutDestinationRepositoryTest.kt
+@@ -0,0 +1,200 @@
++package com.example
++
++import android.content.Context
++import androidx.room.Room
++import androidx.test.core.app.ApplicationProvider
++import com.example.data.local.AppDatabase
++import com.example.data.local.PayoutDestinationEntity
++import com.example.data.local.PayoutEntity
++import com.example.data.repository.BillingRepository
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.runBlocking
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36])
++class PayoutDestinationRepositoryTest {
++
++    private lateinit var database: AppDatabase
++    private lateinit var repository: BillingRepository
++
++    @Before
++    fun setup() {
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
++            .allowMainThreadQueries()
++            .build()
++        repository = BillingRepository(database)
++    }
++
++    @After
++    fun tearDown() {
++        database.close()
++    }
++
++    private fun destination(
++        id: String,
++        label: String,
++        account: String = "NL43 INGB 0006 3721 46",
++        type: String = "SEPA_BANK",
++        bankName: String = "ING Bank N.V.",
++        bic: String = "INGBNL2A",
++        recipientName: String = "Oistars International B.V."
++    ) = PayoutDestinationEntity(
++        id = id,
++        label = label,
++        type = type,
++        recipientName = recipientName,
++        bankName = bankName,
++        account = account,
++        bic = bic
++    )
++
++    @Test
++    fun `first saved destination becomes the default automatically`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Main ING"), makeDefault = false)
++
++        val saved = repository.allPayoutDestinations.first()
++        assertEquals(1, saved.size)
++        assertTrue(saved.single().isDefault)
++        assertEquals("PDST-1", repository.getDefaultPayoutDestination()?.id)
++    }
++
++    @Test
++    fun `making a new destination default clears the previous default`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Main ING"), makeDefault = false)
++        repository.savePayoutDestination(
++            destination("PDST-2", "ABN AMRO", account = "NL91 ABNA 0417 1643 00", bankName = "ABN AMRO Bank", bic = "ABNANL2A"),
++            makeDefault = true
++        )
++
++        val saved = repository.allPayoutDestinations.first()
++        assertEquals(2, saved.size)
++        assertEquals(1, saved.count { it.isDefault })
++        assertEquals("PDST-2", saved.first { it.isDefault }.id)
++        assertEquals("PDST-2", repository.getDefaultPayoutDestination()?.id)
++    }
++
++    @Test
++    fun `editing the default destination keeps it default and does not duplicate`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Main ING"), makeDefault = false)
++
++        val edited = destination("PDST-1", "Main ING (renamed)")
++        repository.savePayoutDestination(edited, makeDefault = false)
++
++        val saved = repository.allPayoutDestinations.first()
++        assertEquals(1, saved.size)
++        assertEquals("Main ING (renamed)", saved.single().label)
++        assertTrue(saved.single().isDefault)
++    }
++
++    @Test
++    fun `setDefault moves the default badge to the chosen destination`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Main ING"), makeDefault = false)
++        val second = destination("PDST-2", "PayPal", type = "PAYPAL", account = "finance@example.com", bankName = "PayPal Business", bic = "PAYPAL")
++        repository.savePayoutDestination(second, makeDefault = false)
++
++        repository.setDefaultPayoutDestination(second)
++
++        val saved = repository.allPayoutDestinations.first()
++        assertEquals(1, saved.count { it.isDefault })
++        assertEquals("PDST-2", repository.getDefaultPayoutDestination()?.id)
++    }
++
++    @Test
++    fun `deleting the default promotes the most recently used remaining destination`() = runBlocking {
++        val main = destination("PDST-1", "Main ING")
++        val paypal = destination("PDST-2", "PayPal", type = "PAYPAL", account = "finance@example.com", bankName = "PayPal Business", bic = "PAYPAL")
++        val savings = destination("PDST-3", "Rabobank savings", account = "NL39 RABO 0300 0652 64", bankName = "Rabobank", bic = "RABONL2U")
++        repository.savePayoutDestination(main, makeDefault = false)
++        repository.savePayoutDestination(paypal, makeDefault = false)
++        repository.savePayoutDestination(savings, makeDefault = false)
++        repository.touchPayoutDestination(paypal.id, lastUsedAt = 5_000L)
++        repository.touchPayoutDestination(savings.id, lastUsedAt = 9_000L)
++
++        repository.deletePayoutDestination(main)
++
++        assertEquals("PDST-3", repository.getDefaultPayoutDestination()?.id)
++        assertEquals(2, repository.allPayoutDestinations.first().size)
++    }
++
++    @Test
++    fun `deleting a non-default destination leaves the default untouched`() = runBlocking {
++        val main = destination("PDST-1", "Main ING")
++        val second = destination("PDST-2", "ABN AMRO", account = "NL91 ABNA 0417 1643 00")
++        repository.savePayoutDestination(main, makeDefault = false)
++        repository.savePayoutDestination(second, makeDefault = false)
++
++        repository.deletePayoutDestination(second)
++
++        assertEquals("PDST-1", repository.getDefaultPayoutDestination()?.id)
++        assertNull(repository.getPayoutDestinationById("PDST-2"))
++    }
++
++    @Test
++    fun `duplicate lookup finds a saved account by rail and normalized account`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Main ING"), makeDefault = false)
++
++        val found = repository.findPayoutDestinationByAccount("SEPA_BANK", "NL43 INGB 0006 3721 46")
++        assertNotNull(found)
++        assertEquals("PDST-1", found?.id)
++        assertNull(repository.findPayoutDestinationByAccount("PAYPAL", "NL43 INGB 0006 3721 46"))
++    }
++
++    @Test
++    fun `destinations list orders default first then most recently used`() = runBlocking {
++        repository.savePayoutDestination(destination("PDST-1", "Oldest"), makeDefault = false)
++        repository.savePayoutDestination(
++            destination("PDST-2", "Recently used", account = "NL91 ABNA 0417 1643 00"),
++            makeDefault = false
++        )
++        repository.touchPayoutDestination("PDST-2", lastUsedAt = 9_000L)
++
++        // PDST-1 is the default (first saved) so it stays on top even though
++        // PDST-2 was used more recently.
++        val ordered = repository.allPayoutDestinations.first()
++        assertEquals(listOf("PDST-1", "PDST-2"), ordered.map { it.id })
++    }
++
++    @Test
++    fun `payout stores a snapshot of the saved destination it was sent through`() = runBlocking {
++        val main = destination("PDST-1", "Main ING")
++        repository.savePayoutDestination(main, makeDefault = false)
++
++        val saved = repository.getPayoutDestinationById("PDST-1")!!
++        repository.createPayout(
++            PayoutEntity(
++                id = "POUT-DEST-1",
++                amount = 500.0,
++                destinationType = saved.type,
++                destinationBank = saved.bankName,
++                destinationIban = saved.account,
++                destinationBic = saved.bic,
++                recipientName = saved.recipientName,
++                destinationId = saved.id,
++                destinationLabel = saved.displayLabel
++            )
++        )
++        repository.touchPayoutDestination(saved.id, lastUsedAt = 12_345L)
++
++        val payout = repository.getPayoutById("POUT-DEST-1")
++        assertEquals("PDST-1", payout?.destinationId)
++        assertEquals("Main ING", payout?.destinationLabel)
++        assertEquals(12_345L, repository.getPayoutDestinationById("PDST-1")?.lastUsedAt)
++
++        // Deleting the destination afterwards must not rewrite payout history.
++        repository.deletePayoutDestination(saved)
++        val history = repository.getPayoutById("POUT-DEST-1")
++        assertEquals("Main ING", history?.destinationLabel)
++        assertEquals("NL43 INGB 0006 3721 46", history?.destinationIban)
++    }
++}
+diff --git a/app/src/test/java/com/example/PayoutDestinationValidatorTest.kt b/app/src/test/java/com/example/PayoutDestinationValidatorTest.kt
+new file mode 100644
+index 0000000..347d918
+--- /dev/null
++++ b/app/src/test/java/com/example/PayoutDestinationValidatorTest.kt
+@@ -0,0 +1,172 @@
++package com.example
++
++import com.example.data.model.PayoutDestinationType
++import com.example.data.model.PayoutDestinationValidator
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class PayoutDestinationValidatorTest {
++
++    // --- IBAN (ISO 13616 mod-97) ---
++
++    @Test
++    fun `known-good IBANs pass the mod-97 check`() {
++        assertTrue(PayoutDestinationValidator.isValidIban("NL43 INGB 0006 3721 46"))
++        assertTrue(PayoutDestinationValidator.isValidIban("NL91ABNA0417164300"))
++        assertTrue(PayoutDestinationValidator.isValidIban("DE89 3704 0044 0532 0130 00"))
++        assertTrue(PayoutDestinationValidator.isValidIban("GB29 NWBK 6016 1331 9268 19"))
++        assertTrue(PayoutDestinationValidator.isValidIban("FR14 2004 1010 0505 0001 3M02 606"))
++        assertTrue(PayoutDestinationValidator.isValidIban("BE68 5390 0754 7034"))
++    }
++
++    @Test
++    fun `wrong check digits fail even when length is right`() {
++        assertFalse(PayoutDestinationValidator.isValidIban("NL44 INGB 0006 3721 46"))
++        assertFalse(PayoutDestinationValidator.isValidIban("NL43 INGB 0006 3721 47"))
++    }
++
++    @Test
++    fun `wrong country length and junk fail`() {
++        // 17 chars with an NL prefix can never be a Dutch IBAN.
++        assertFalse(PayoutDestinationValidator.isValidIban("NL43 INGB 0006 3721 4"))
++        assertFalse(PayoutDestinationValidator.isValidIban(""))
++        assertFalse(PayoutDestinationValidator.isValidIban("not an iban"))
++        assertFalse(PayoutDestinationValidator.isValidIban("NL43INGB000637214!"))
++    }
++
++    @Test
++    fun `lowercase and spacing are normalized away`() {
++        assertEquals("NL43INGB0006372146", PayoutDestinationValidator.normalizeIban("nl43 ingb 0006 3721 46"))
++        assertTrue(PayoutDestinationValidator.isValidIban("nl43ingb0006372146"))
++        assertEquals("NL43 INGB 0006 3721 46", PayoutDestinationValidator.formatIban("NL43INGB0006372146"))
++    }
++
++    // --- Bank detection from IBAN ---
++
++    @Test
++    fun `bank name is recognised from the Dutch IBAN bank code`() {
++        assertEquals("ING Bank N.V.", PayoutDestinationValidator.bankNameFromIban("NL43 INGB 0006 3721 46"))
++        assertEquals("ABN AMRO Bank", PayoutDestinationValidator.bankNameFromIban("NL91 ABNA 0417 1643 00"))
++        assertEquals("Rabobank", PayoutDestinationValidator.bankNameFromIban("NL39 RABO 0300 0652 64"))
++        assertNull(PayoutDestinationValidator.bankNameFromIban("DE89 3704 0044 0532 0130 00"))
++        assertNull(PayoutDestinationValidator.bankNameFromIban(""))
++    }
++
++    // --- BIC / e-mail ---
++
++    @Test
++    fun `BIC accepts 8 and 11 characters only`() {
++        assertTrue(PayoutDestinationValidator.isValidBic("INGBNL2A"))
++        assertTrue(PayoutDestinationValidator.isValidBic("ingbnl2a"))
++        assertTrue(PayoutDestinationValidator.isValidBic("INGBNL2AXXX"))
++        assertFalse(PayoutDestinationValidator.isValidBic("INGBNL2"))
++        assertFalse(PayoutDestinationValidator.isValidBic("INGBNL2AX"))
++        assertFalse(PayoutDestinationValidator.isValidBic("INGB NL2A"))
++        assertFalse(PayoutDestinationValidator.isValidBic(""))
++    }
++
++    @Test
++    fun `PayPal account must be an e-mail address`() {
++        assertTrue(PayoutDestinationValidator.isValidEmail("westerveldjp@gmail.com"))
++        assertFalse(PayoutDestinationValidator.isValidEmail("westerveldjp"))
++        assertFalse(PayoutDestinationValidator.isValidEmail("a@b"))
++        assertFalse(PayoutDestinationValidator.isValidEmail(""))
++    }
++
++    // --- Masking / normalization for storage + duplicate detection ---
++
++    @Test
++    fun `accounts are masked for lists and summaries`() {
++        assertEquals(
++            "NL43 INGB •••• 2146",
++            PayoutDestinationValidator.maskAccount(PayoutDestinationType.SEPA_BANK, "NL43 INGB 0006 3721 46")
++        )
++        assertEquals(
++            "w***@gmail.com",
++            PayoutDestinationValidator.maskAccount(PayoutDestinationType.PAYPAL, "westerveldjp@gmail.com")
++        )
++        assertEquals("No account", PayoutDestinationValidator.maskAccount(PayoutDestinationType.SEPA_BANK, ""))
++    }
++
++    @Test
++    fun `normalization makes differently-typed duplicates compare equal`() {
++        val typed = PayoutDestinationValidator.normalizeAccount(PayoutDestinationType.SEPA_BANK, "nl43 ingb0006 372146")
++        val stored = PayoutDestinationValidator.normalizeAccount(PayoutDestinationType.SEPA_BANK, "NL43 INGB 0006 3721 46")
++        assertEquals(stored, typed)
++
++        val typedMail = PayoutDestinationValidator.normalizeAccount(PayoutDestinationType.PAYPAL, "  WesterveldJP@Gmail.com ")
++        assertEquals("westerveldjp@gmail.com", typedMail)
++    }
++
++    // --- Full destination validation per rail ---
++
++    @Test
++    fun `valid SEPA destination has no errors and BIC may be blank`() {
++        val errors = PayoutDestinationValidator.validate(
++            type = PayoutDestinationType.SEPA_BANK,
++            label = "Main ING account",
++            recipientName = "Oistars International B.V.",
++            bankName = "",
++            account = "NL43 INGB 0006 3721 46",
++            bic = ""
++        )
++        assertTrue(errors.isEmpty())
++    }
++
++    @Test
++    fun `SEPA destination rejects bad IBAN, short label and malformed BIC`() {
++        val errors = PayoutDestinationValidator.validate(
++            type = PayoutDestinationType.SEPA_BANK,
++            label = "x",
++            recipientName = "",
++            bankName = "",
++            account = "NL44 INGB 0006 3721 46",
++            bic = "INGB"
++        )
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_LABEL))
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_RECIPIENT))
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_ACCOUNT))
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_BIC))
++    }
++
++    @Test
++    fun `SWIFT destination requires bank name and BIC`() {
++        val errors = PayoutDestinationValidator.validate(
++            type = PayoutDestinationType.SWIFT_INTERNATIONAL,
++            label = "US supplier",
++            recipientName = "Supplier LLC",
++            bankName = "",
++            account = "DE89 3704 0044 0532 0130 00",
++            bic = ""
++        )
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_BANK))
++        assertTrue(errors.containsKey(PayoutDestinationValidator.FIELD_BIC))
++        assertFalse(errors.containsKey(PayoutDestinationValidator.FIELD_ACCOUNT))
++    }
++
++    @Test
++    fun `PayPal destination validates the e-mail instead of an IBAN`() {
++        val ok = PayoutDestinationValidator.validate(
++            type = PayoutDestinationType.PAYPAL,
++            label = "PayPal Business",
++            recipientName = "",
++            bankName = "",
++            account = "finance@example.com",
++            bic = ""
++        )
++        assertTrue(ok.isEmpty())
++
++        val bad = PayoutDestinationValidator.validate(
++            type = PayoutDestinationType.PAYPAL,
++            label = "PayPal Business",
++            recipientName = "",
++            bankName = "",
++            account = "NL43 INGB 0006 3721 46",
++            bic = ""
++        )
++        assertTrue(bad.containsKey(PayoutDestinationValidator.FIELD_ACCOUNT))
++    }
++}

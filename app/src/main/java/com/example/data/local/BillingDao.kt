@@ -175,3 +175,90 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun deleteExpenseById(id: String)
 }
+
+@Dao
+interface WalletDao {
+    @Query("SELECT * FROM trading_wallets ORDER BY mode ASC, currency ASC")
+    fun getAllWallets(): Flow<List<WalletEntity>>
+
+    @Query("SELECT * FROM trading_wallets WHERE mode = :mode ORDER BY currency ASC")
+    fun getWalletsForMode(mode: String): Flow<List<WalletEntity>>
+
+    @Query("SELECT * FROM trading_wallets ORDER BY mode ASC, currency ASC")
+    suspend fun getAllWalletsOnce(): List<WalletEntity>
+
+    @Query("SELECT * FROM trading_wallets WHERE id = :id LIMIT 1")
+    suspend fun getWalletById(id: String): WalletEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWallet(wallet: WalletEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertWalletsIfAbsent(wallets: List<WalletEntity>)
+
+    @Query(
+        "UPDATE trading_wallets " +
+            "SET availableBalance = availableBalance + :amount, updatedAt = :updatedAt " +
+            "WHERE id = :id AND :amount > 0"
+    )
+    suspend fun creditAvailable(id: String, amount: Double, updatedAt: Long): Int
+
+    @Query(
+        "UPDATE trading_wallets " +
+            "SET availableBalance = availableBalance - :amount, updatedAt = :updatedAt " +
+            "WHERE id = :id AND :amount > 0 AND availableBalance >= :amount"
+    )
+    suspend fun debitAvailableAtomic(id: String, amount: Double, updatedAt: Long): Int
+
+    @Query(
+        "UPDATE trading_wallets " +
+            "SET availableBalance = availableBalance - :amount, lockedBalance = lockedBalance + :amount, updatedAt = :updatedAt " +
+            "WHERE id = :id AND :amount > 0 AND availableBalance >= :amount"
+    )
+    suspend fun lockFundsAtomic(id: String, amount: Double, updatedAt: Long): Int
+
+    @Query(
+        "UPDATE trading_wallets " +
+            "SET lockedBalance = lockedBalance - :amount, updatedAt = :updatedAt " +
+            "WHERE id = :id AND :amount > 0 AND lockedBalance >= :amount"
+    )
+    suspend fun consumeLockedAtomic(id: String, amount: Double, updatedAt: Long): Int
+
+    @Query(
+        "UPDATE trading_wallets " +
+            "SET lockedBalance = lockedBalance - :amount, availableBalance = availableBalance + :amount, updatedAt = :updatedAt " +
+            "WHERE id = :id AND :amount > 0 AND lockedBalance >= :amount"
+    )
+    suspend fun releaseLockedAtomic(id: String, amount: Double, updatedAt: Long): Int
+}
+
+@Dao
+interface BotConfigDao {
+    @Query("SELECT * FROM bot_configs WHERE id = 'default' LIMIT 1")
+    fun observeConfig(): Flow<BotConfigEntity?>
+
+    @Query("SELECT * FROM bot_configs WHERE id = 'default' LIMIT 1")
+    suspend fun getConfigOnce(): BotConfigEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConfig(config: BotConfigEntity)
+}
+
+@Dao
+interface BotOrderDao {
+    @Query("SELECT * FROM bot_orders ORDER BY createdAt DESC")
+    fun getAllOrders(): Flow<List<BotOrderEntity>>
+
+    @Query("SELECT * FROM bot_orders WHERE mode = :mode ORDER BY createdAt DESC")
+    fun getOrdersForMode(mode: String): Flow<List<BotOrderEntity>>
+
+    @Query("SELECT * FROM bot_orders ORDER BY createdAt DESC")
+    suspend fun getAllOrdersOnce(): List<BotOrderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrder(order: BotOrderEntity)
+
+    @Query("DELETE FROM bot_orders WHERE mode = :mode")
+    suspend fun clearOrdersForMode(mode: String)
+}
+

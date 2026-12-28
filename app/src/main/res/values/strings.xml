@@ -300,4 +300,48 @@
     <string name="payout_mode_confirm_title">Enable Live Payout Mode?</string>
     <string name="payout_mode_confirm_body">When ready, payouts initiated in Live Payout Mode route directly to real Stripe or ING Open Banking rails and cannot always be reversed. You can switch back to Ledger Mode anytime.</string>
     <string name="payout_mode_confirm_enable">Enable Live Mode</string>
+
+    <!-- Neural Trading & Banking Bot -->
+    <string name="neural_studio_title">Neural Trading &amp; Banking</string>
+    <string name="neural_studio_subtitle">Isolated PAPER / LIVE wallets, bot risk caps &amp; global Wise rails</string>
+    <string name="neural_mode_paper">PAPER</string>
+    <string name="neural_mode_live">LIVE</string>
+    <string name="neural_mode_paper_banner">SIMULATED PAPER MODE — Virtual balances only. No real money moves.</string>
+    <string name="neural_mode_live_banner_ready">LIVE MODE ACTIVE — Real transfers and orders require confirmation.</string>
+    <string name="neural_mode_live_banner_blocked">LIVE MODE LOCKED — Complete readiness checks before real execution.</string>
+    <string name="neural_switch_live_title">Switch to LIVE Mode?</string>
+    <string name="neural_switch_live_body">LIVE mode isolates separate zero-balance wallets and routes payouts/orders to real Wise and exchange rails via your authenticated HTTPS backend. All risk caps and KYC gates stay enforced.</string>
+    <string name="neural_switch_live_confirm">Enter LIVE Mode</string>
+    <string name="neural_wallets_title">Multi-Currency Wallets</string>
+    <string name="neural_reset_paper">Reset Paper</string>
+    <string name="neural_wallet_available">Available</string>
+    <string name="neural_wallet_locked">Locked</string>
+    <string name="neural_kyc_label">KYC: %1$s</string>
+    <string name="neural_bot_title">Neural Bot Control</string>
+    <string name="neural_bot_enable">Enable Signal Bot</string>
+    <string name="neural_bot_kill_switch">Emergency Kill-Switch</string>
+    <string name="neural_bot_kill_active">KILL-SWITCH ENGAGED</string>
+    <string name="neural_bot_reset_kill">Release Kill-Switch</string>
+    <string name="neural_bot_symbol">Active Market Pair</string>
+    <string name="neural_bot_max_order">Max Order</string>
+    <string name="neural_bot_max_daily_loss">Max Daily Loss</string>
+    <string name="neural_bot_min_confidence">Min Signal Confidence: %1$d%%</string>
+    <string name="neural_bot_save_limits">Save Risk Limits</string>
+    <string name="neural_bot_run_cycle">Run Neural Signal Cycle</string>
+    <string name="neural_bot_running">Running Signal...</string>
+    <string name="neural_funding_title">Global Wallet Funding</string>
+    <string name="neural_funding_subtitle">Card / Bank top-up via Stripe rail (simulated in PAPER mode)</string>
+    <string name="neural_funding_amount">Funding Amount</string>
+    <string name="neural_funding_button">Fund Wallet</string>
+    <string name="neural_wise_title">Cross-Border Wise Payouts</string>
+    <string name="neural_wise_subtitle">Atomic fund lock + idempotency key per corridor transfer</string>
+    <string name="neural_wise_amount">Payout Amount</string>
+    <string name="neural_wise_recipient">Recipient ID / IBAN / PIX Key</string>
+    <string name="neural_wise_send">Send Global Payout</string>
+    <string name="neural_orders_title">Bot Orders Ledger</string>
+    <string name="neural_orders_empty">No %1$s orders yet. Enable the bot and run a signal cycle.</string>
+    <string name="neural_launcher_title">Neural Trading &amp; Banking</string>
+    <string name="neural_launcher_subtitle">PAPER/LIVE wallets, bot risk caps &amp; Wise corridors</string>
+    <string name="neural_open_action">Open Studio</string>
 </resources>
+

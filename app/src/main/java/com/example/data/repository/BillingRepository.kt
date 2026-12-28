@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import com.example.data.local.AppDatabase
+import com.example.data.local.BotConfigEntity
+import com.example.data.local.BotOrderEntity
 import com.example.data.local.ClientEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
@@ -8,6 +10,7 @@ import com.example.data.local.PaymentEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.SecureFieldCipher
 import com.example.data.local.SubscriptionEntity
+import com.example.data.local.WalletEntity
 import com.example.data.model.InvoiceItem
 import com.example.data.model.InvoiceItemSerializer
 import com.example.data.model.InvoiceStatus
@@ -20,6 +23,9 @@ class BillingRepository(private val database: AppDatabase) {
     private val paymentDao = database.paymentDao()
     private val payoutDao = database.payoutDao()
     private val expenseDao = database.expenseDao()
+    private val walletDao = database.walletDao()
+    private val botConfigDao = database.botConfigDao()
+    private val botOrderDao = database.botOrderDao()
 
     // --- Clients ---
     val allClients: Flow<List<ClientEntity>> = clientDao.getAllClients()
@@ -221,6 +227,103 @@ class BillingRepository(private val database: AppDatabase) {
 
     suspend fun deleteExpense(expense: ExpenseEntity) {
         expenseDao.deleteExpense(expense)
+    }
+
+    // --- Neural Trading & Banking Bot (strictly isolated PAPER vs LIVE) ---
+    val allTradingWallets: Flow<List<WalletEntity>> = walletDao.getAllWallets()
+    val botConfig: Flow<BotConfigEntity?> = botConfigDao.observeConfig()
+    val allBotOrders: Flow<List<BotOrderEntity>> = botOrderDao.getAllOrders()
+
+    suspend fun ensureDefaultTradingState() {
+        val now = System.currentTimeMillis()
+        if (botConfigDao.getConfigOnce() == null) {
+            botConfigDao.upsertConfig(BotConfigEntity(updatedAt = now))
+        }
+        val defaults = listOf(
+            // Simulated PAPER starting balances (clearly labeled as PAPER in UI)
+            WalletEntity(WalletEntity.key("PAPER", "EUR"), "PAPER", "EUR", 10_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "USD"), "PAPER", "USD", 10_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "GBP"), "PAPER", "GBP", 5_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "USDC"), "PAPER", "USDC", 2_500.0, 0.0, now),
+            // LIVE wallets ALWAYS start at zero — never fabricated
+            WalletEntity(WalletEntity.key("LIVE", "EUR"), "LIVE", "EUR", 0.0, 0.0, now),
+            WalletEntity(WalletEntity.key("LIVE", "USD"), "LIVE", "USD", 0.0, 0.0, now),
+            WalletEntity(WalletEntity.key("LIVE", "GBP"), "LIVE", "GBP", 0.0, 0.0, now),
+            WalletEntity(WalletEntity.key("LIVE", "USDC"), "LIVE", "USDC", 0.0, 0.0, now)
+        )
+        walletDao.insertWalletsIfAbsent(defaults)
+    }
+
+    suspend fun getWallet(mode: String, currency: String): WalletEntity? =
+        walletDao.getWalletById(WalletEntity.key(mode, currency))
+
+    suspend fun creditWallet(mode: String, currency: String, amount: Double): Boolean {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return false
+        val normalizedMode = mode.trim().uppercase()
+        val normalizedCurrency = currency.trim().uppercase()
+        val id = WalletEntity.key(normalizedMode, normalizedCurrency)
+        val now = System.currentTimeMillis()
+        val existing = walletDao.getWalletById(id)
+        if (existing == null) {
+            walletDao.upsertWallet(
+                WalletEntity(
+                    id = id,
+                    mode = normalizedMode,
+                    currency = normalizedCurrency,
+                    availableBalance = amount,
+                    lockedBalance = 0.0,
+                    updatedAt = now
+                )
+            )
+            return true
+        }
+        return walletDao.creditAvailable(id, amount, now) > 0
+    }
+
+    suspend fun debitWalletAtomic(mode: String, currency: String, amount: Double): Boolean {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return false
+        val id = WalletEntity.key(mode, currency)
+        return walletDao.debitAvailableAtomic(id, amount, System.currentTimeMillis()) > 0
+    }
+
+    suspend fun lockWalletFundsAtomic(mode: String, currency: String, amount: Double): Boolean {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return false
+        val id = WalletEntity.key(mode, currency)
+        return walletDao.lockFundsAtomic(id, amount, System.currentTimeMillis()) > 0
+    }
+
+    suspend fun consumeLockedFundsAtomic(mode: String, currency: String, amount: Double): Boolean {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return false
+        val id = WalletEntity.key(mode, currency)
+        return walletDao.consumeLockedAtomic(id, amount, System.currentTimeMillis()) > 0
+    }
+
+    suspend fun releaseLockedFundsAtomic(mode: String, currency: String, amount: Double): Boolean {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return false
+        val id = WalletEntity.key(mode, currency)
+        return walletDao.releaseLockedAtomic(id, amount, System.currentTimeMillis()) > 0
+    }
+
+    suspend fun resetPaperWallets() {
+        val now = System.currentTimeMillis()
+        listOf(
+            WalletEntity(WalletEntity.key("PAPER", "EUR"), "PAPER", "EUR", 10_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "USD"), "PAPER", "USD", 10_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "GBP"), "PAPER", "GBP", 5_000.0, 0.0, now),
+            WalletEntity(WalletEntity.key("PAPER", "USDC"), "PAPER", "USDC", 2_500.0, 0.0, now)
+        ).forEach { walletDao.upsertWallet(it) }
+        botOrderDao.clearOrdersForMode("PAPER")
+    }
+
+    suspend fun getBotConfigOnce(): BotConfigEntity =
+        botConfigDao.getConfigOnce() ?: BotConfigEntity().also { botConfigDao.upsertConfig(it) }
+
+    suspend fun saveBotConfig(config: BotConfigEntity) {
+        botConfigDao.upsertConfig(config.copy(id = "default", updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun saveBotOrder(order: BotOrderEntity) {
+        botOrderDao.insertOrder(order)
     }
 
     private fun encryptPayoutFields(payout: PayoutEntity): PayoutEntity =

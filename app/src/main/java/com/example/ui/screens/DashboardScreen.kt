@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingUp
@@ -150,7 +151,8 @@ fun DashboardScreen(
     onConvertQuoteToInvoice: ((InvoiceEntity) -> Unit)? = null,
     onDuplicateInvoice: ((InvoiceEntity) -> Unit)? = null,
     onCreateCreditNote: ((InvoiceEntity) -> Unit)? = null,
-    onOpenSpatialStudio: (() -> Unit)? = null
+    onOpenSpatialStudio: (() -> Unit)? = null,
+    onOpenNeuralBot: (() -> Unit)? = null
 ) {
     var showQuickCreateDialog by remember { mutableStateOf(false) }
     var showCreateInvoiceSheet by remember { mutableStateOf(false) }
@@ -258,8 +260,26 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.testTag("dashboard_total_revenue_text")
                             )
+                        }
+
+                        Button(
+                            onClick = { showQuickCreateDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OceanBlue,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("dashboard_new_invoice_btn")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.action_new_invoice), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                    if (onOpenSpatialStudio != null || onOpenNeuralBot != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (onOpenSpatialStudio != null) {
-                                Spacer(modifier = Modifier.height(6.dp))
                                 Surface(
                                     color = Color.White.copy(alpha = 0.14f),
                                     shape = RoundedCornerShape(10.dp),
@@ -281,28 +301,46 @@ fun DashboardScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "3D-Spatial Studio",
+                                            text = "3D-Spatial",
                                             color = Color.White,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
-                        }
-
-                        Button(
-                            onClick = { showQuickCreateDialog = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OceanBlue,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("dashboard_new_invoice_btn")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_new_invoice), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            if (onOpenNeuralBot != null) {
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onOpenNeuralBot() }
+                                        .testTag("dashboard_open_neural_bot_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Psychology,
+                                            contentDescription = stringResource(R.string.neural_studio_title),
+                                            tint = StatusPaid,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Neural Bot",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

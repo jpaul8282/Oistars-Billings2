@@ -41,11 +41,14 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.ViewInAr
+import com.example.data.service.TradingMode
+import com.example.ui.screens.NeuralTradingBankingScreen
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -436,8 +439,16 @@ fun MainBillingApp(
     val isProcessingStripeCheckout by viewModel.isProcessingStripeCheckout.collectAsStateWithLifecycle()
     val activeStripePaymentSession by viewModel.activeStripePaymentSession.collectAsStateWithLifecycle()
 
+    val tradingWallets by viewModel.tradingWallets.collectAsStateWithLifecycle()
+    val botConfig by viewModel.botConfig.collectAsStateWithLifecycle()
+    val botOrders by viewModel.botOrders.collectAsStateWithLifecycle()
+    val neuralLiveReadiness by viewModel.neuralLiveReadiness.collectAsStateWithLifecycle()
+    val isRunningBotCycle by viewModel.isRunningBotCycle.collectAsStateWithLifecycle()
+    val botStatusMessage by viewModel.botStatusMessage.collectAsStateWithLifecycle()
+
     var showSecurityCenter by remember { mutableStateOf(false) }
     var showSpatialStudio by remember { mutableStateOf(false) }
+    var showNeuralBotStudio by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -497,7 +508,7 @@ fun MainBillingApp(
         }
     }
 
-    if (currentDestination != NavigationDestination.DASHBOARD && !showSecurityCenter) {
+    if (currentDestination != NavigationDestination.DASHBOARD && !showSecurityCenter && !showSpatialStudio && !showNeuralBotStudio) {
         BackHandler {
             currentDestination = NavigationDestination.DASHBOARD
         }
@@ -634,6 +645,55 @@ fun MainBillingApp(
         return
     }
 
+    if (showNeuralBotStudio) {
+        NeuralTradingBankingScreen(
+            config = botConfig,
+            wallets = tradingWallets,
+            orders = botOrders,
+            liveReadiness = neuralLiveReadiness,
+            isRunningCycle = isRunningBotCycle,
+            statusMessage = botStatusMessage,
+            onBack = { showNeuralBotStudio = false },
+            onSwitchMode = { mode ->
+                val challengeOk = mode != TradingMode.LIVE || !aegisState.requireChallengeForSensitiveActions ||
+                    aegisManager.verifySessionChallenge(currentUserId, "Enter LIVE Neural Bot Mode").verified
+                if (challengeOk) {
+                    viewModel.switchTradingMode(mode)
+                    aegisManager.appendAuditBlock(
+                        userId = currentUserId,
+                        action = "NEURAL_BOT_MODE_CHANGED",
+                        summary = "Switched Neural Trading & Banking Bot to ${mode.label} mode"
+                    )
+                } else {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Aegis device key challenge failed; mode unchanged.")
+                    }
+                }
+            },
+            onUpdateConfig = { viewModel.updateBotConfig(it) },
+            onKillSwitch = { engaged ->
+                viewModel.setBotKillSwitch(engaged)
+                aegisManager.appendAuditBlock(
+                    userId = currentUserId,
+                    action = if (engaged) "NEURAL_BOT_KILL_SWITCH_ON" else "NEURAL_BOT_KILL_SWITCH_OFF",
+                    summary = if (engaged) "Engaged emergency kill-switch" else "Released emergency kill-switch"
+                )
+            },
+            onRunCycle = { viewModel.runNeuralSignalCycle() },
+            onFundWallet = { currency, amount -> viewModel.fundTradingWallet(currency, amount) },
+            onSendWisePayout = { corridor, amount, recipientId ->
+                viewModel.sendGlobalWisePayout(corridor, amount, recipientId)
+                aegisManager.appendAuditBlock(
+                    userId = currentUserId,
+                    action = "GLOBAL_WISE_PAYOUT_INITIATED",
+                    summary = "Initiated ${corridor.currency} Wise payout of $amount (${botConfig.activeMode})"
+                )
+            },
+            onResetPaperWallets = { viewModel.resetPaperWallets() }
+        )
+        return
+    }
+
     if (isAppLocked && businessProfile.biometricLock) {
         BiometricLockOverlay(
             ownerName = businessProfile.billingOwnerName,
@@ -681,6 +741,18 @@ fun MainBillingApp(
                         }
                     },
                 actions = {
+                    // Neural Trading & Banking Bot Shortcut
+                    IconButton(
+                        onClick = { showNeuralBotStudio = true },
+                        modifier = Modifier.testTag("action_neural_bot_studio")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Psychology,
+                            contentDescription = stringResource(R.string.neural_studio_title),
+                            tint = if (botConfig.activeMode == "LIVE") StatusOverdue else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
                     // 3D-Spatial Studio Shortcut
                     IconButton(
                         onClick = { showSpatialStudio = true },
@@ -939,7 +1011,8 @@ fun MainBillingApp(
                         onConvertQuoteToInvoice = { viewModel.convertQuoteToInvoice(it) },
                         onDuplicateInvoice = { viewModel.duplicateInvoice(it) },
                         onCreateCreditNote = { viewModel.createCreditNoteForInvoice(it) },
-                        onOpenSpatialStudio = { showSpatialStudio = true }
+                        onOpenSpatialStudio = { showSpatialStudio = true },
+                        onOpenNeuralBot = { showNeuralBotStudio = true }
                     )
                 }
 
@@ -1129,6 +1202,7 @@ fun MainBillingApp(
                                 }
                             }
                         },
+                        onOpenNeuralBot = { showNeuralBotStudio = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
