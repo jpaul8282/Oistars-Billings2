@@ -17,10 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -34,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +56,7 @@ import com.example.data.model.BusinessProfile
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.example.util.VatReportPdfExporter
 import com.example.util.VatSummaryCalculator
 import com.oistars.billings.R
 import java.util.Locale
@@ -67,9 +72,20 @@ fun VatSummaryDialog(
     val initialPeriod = remember { VatSummaryCalculator.currentYearAndQuarter() }
     var selectedYear by remember { mutableIntStateOf(initialPeriod.first) }
     var selectedQuarter by remember { mutableIntStateOf(initialPeriod.second) }
+    var showAnnualPnl by remember { mutableStateOf(false) }
 
     val summary = remember(invoices, expenses, selectedYear, selectedQuarter) {
         VatSummaryCalculator.computeQuarterSummary(invoices, expenses, selectedYear, selectedQuarter)
+    }
+
+    if (showAnnualPnl) {
+        AnnualPnlSummaryDialog(
+            invoices = invoices,
+            expenses = expenses,
+            businessProfile = businessProfile,
+            onDismissRequest = { showAnnualPnl = false }
+        )
+        return
     }
 
     AlertDialog(
@@ -92,7 +108,7 @@ fun VatSummaryDialog(
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.vat_summary_title),
                         style = MaterialTheme.typography.titleMedium,
@@ -104,6 +120,14 @@ fun VatSummaryDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
+                }
+                TextButton(
+                    onClick = { showAnnualPnl = true },
+                    modifier = Modifier.testTag("vat_open_annual_pnl_btn")
+                ) {
+                    Icon(Icons.Default.Analytics, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.annual_pnl_open), color = OceanBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -306,26 +330,51 @@ fun VatSummaryDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    VatSummaryCalculator.exportAndShareVatCsv(context, summary, businessProfile)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("vat_export_csv_btn")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Download,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.vat_export_csv),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                OutlinedButton(
+                    onClick = {
+                        VatReportPdfExporter.exportAndShareVatPdf(context, summary, businessProfile)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("vat_export_pdf_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = null,
+                        tint = OceanBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.vat_export_pdf),
+                        color = OceanBlue,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Button(
+                    onClick = {
+                        VatSummaryCalculator.exportAndShareVatCsv(context, summary, businessProfile)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("vat_export_csv_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.vat_export_csv),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         dismissButton = {

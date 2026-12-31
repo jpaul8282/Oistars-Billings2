@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.BotConfigEntity
 import com.example.data.local.BotOrderEntity
+import com.example.data.local.BotPositionEntity
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.data.local.ExpenseEntity
@@ -18,6 +19,7 @@ import com.example.data.local.SubscriptionEntity
 import com.example.data.local.WalletEntity
 import com.example.util.BackupSummary
 import com.example.util.LocalBackupManager
+import com.example.util.NeuralSignalAlertScheduler
 import com.example.data.model.BillingInterval
 import com.example.data.model.BusinessProfile
 import com.example.data.model.ClientActivityItem
@@ -35,9 +37,11 @@ import com.example.data.model.OrderItem
 import com.example.data.model.Product
 import com.example.data.model.SecurityAuditEventType
 import com.example.data.model.SecurityAuditLogEntry
+import com.example.data.security.TransactionRiskGuard
 import com.example.data.model.SecurityBaselineDefaults
 import com.example.data.model.SecurityPostureMetrics
 import com.example.data.model.SecurityThreatEvent
+import com.example.data.model.ThreatSeverity
 import com.example.data.repository.BillingRepository
 import com.example.data.repository.CommerceRepository
 import com.example.data.repository.OrderRepository
@@ -49,12 +53,20 @@ import com.example.data.service.IngLiveAccountState
 import com.example.data.service.InvoiceCommunicationRequest
 import com.example.data.service.InvoiceCommunicationResult
 import com.example.data.service.InvoiceCommunicationTone
+import com.example.data.service.KycOnboardingService
 import com.example.data.service.KycState
+import com.example.data.service.KycSubmissionRequest
 import com.example.data.service.LiveExchangeOrderAdapter
 import com.example.data.service.LiveReadinessSnapshot
 import com.example.data.service.LocalNeuralSignalService
+import com.example.data.service.MarketDataFeedService
+import com.example.data.service.MarketPricesSnapshot
 import com.example.data.service.NeuralMarketPair
+import com.example.data.service.NeuralPnlCalculator
+import com.example.data.service.NeuralPnlSummary
 import com.example.data.service.PayoutGatewayStatus
+import com.example.data.service.RiskTargetsCalculator
+import com.example.data.service.StrategyPreset
 import com.example.data.service.PayoutLiveService
 import com.example.data.service.PayoutModeReadiness
 import com.example.data.service.SecurityDefenseService
@@ -66,6 +78,7 @@ import com.example.data.service.WiseCorridor
 import com.example.data.service.WiseGlobalPayoutAdapter
 import com.google.firebase.auth.FirebaseAuth
 import com.oistars.billings.BuildConfig
+import kotlinx.coroutines.tasks.await
 import com.stripe.android.PaymentConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -317,6 +330,27 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
 
     val botOrders: StateFlow<List<BotOrderEntity>> = repository.allBotOrders
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val botPositions: StateFlow<List<BotPositionEntity>> = repository.allBotPositions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _marketPrices = MutableStateFlow(MarketPricesSnapshot())
+    val marketPrices: StateFlow<MarketPricesSnapshot> = _marketPrices.asStateFlow()
+
+    private val _isRefreshingMarketPrices = MutableStateFlow(false)
+    val isRefreshingMarketPrices: StateFlow<Boolean> = _isRefreshingMarketPrices.asStateFlow()
+
+    val neuralPnlSummary: StateFlow<NeuralPnlSummary> = combine(
+        botConfig,
+        botPositions,
+        marketPrices
+    ) { cfg, positions, prices ->
+        NeuralPnlCalculator.summarize(
+            mode = TradingMode.fromString(cfg.activeMode),
+            positions = positions,
+            marketPrices = prices
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NeuralPnlSummary())
 
     val neuralLiveReadiness: StateFlow<LiveReadinessSnapshot> = combine(
         botConfig,
@@ -1130,6 +1164,64 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val recentPayoutTimestampsMs = mutableListOf<Long>()
+
+    private fun recordPayoutRiskAlertsIfTriggered(
+        amount: Double,
+        currency: String,
+        now: Long,
+        destinationRef: String
+    ) {
+        val windowStart = now - TransactionRiskGuard.VELOCITY_WINDOW_MS
+        recentPayoutTimestampsMs.removeAll { it < windowStart }
+        val flags = TransactionRiskGuard.evaluateFlags(
+            amountMinor = TransactionRiskGuard.toMinorUnits(amount),
+            recentTransferTimestampsMs = recentPayoutTimestampsMs.toList(),
+            nowMs = now,
+            currency = currency
+        )
+        recentPayoutTimestampsMs.add(now)
+        if (flags.isEmpty()) return
+
+        val newThreats = mutableListOf<SecurityThreatEvent>()
+        val newAudits = mutableListOf<SecurityAuditLogEntry>()
+        flags.forEachIndexed { idx, flag ->
+            val alertId = "RISK-${flag.rule.ruleKey.uppercase()}-${(now % 1000000)}-$idx"
+            newThreats += SecurityThreatEvent(
+                id = alertId,
+                title = flag.summary,
+                description = flag.details,
+                breachType = "PAYOUT_RISK_${flag.rule.ruleKey.uppercase()}",
+                sourceIp = "on-device",
+                targetEndpoint = "/payouts ($destinationRef)",
+                firewallRuleMatched = "RISK-${flag.rule.ruleKey.uppercase()}",
+                severity = ThreatSeverity.HIGH,
+                detectedAt = now,
+                containmentStatus = ContainmentStatus.PENDING_HUMAN_APPROVAL,
+                aiRiskScore = flag.riskScore,
+                aiRiskLevel = "HIGH",
+                aiAttackVector = flag.rule.ruleKey,
+                aiBlastRadius = "Outgoing $currency payout",
+                aiRecommendedAction = "Verify recipient and approve in Security Center",
+                aiRationale = flag.details,
+                requiresHumanApproval = true,
+                updatedAt = now
+            )
+            newAudits += SecurityAuditLogEntry(
+                id = "AUD-RISK-${(now % 1000000)}-$idx",
+                threatId = alertId,
+                eventType = SecurityAuditEventType.THREAT_DETECTED,
+                actor = "TransactionRiskGuard",
+                summary = flag.summary,
+                details = flag.details,
+                riskScore = flag.riskScore,
+                timestamp = now
+            )
+        }
+        _securityThreats.value = newThreats + _securityThreats.value
+        _securityAuditLogs.value = newAudits + _securityAuditLogs.value
+    }
+
     // --- Owner Payout Actions (Live Stripe, ING Bank & Wero Integrated) ---
     fun requestOwnerPayout(
         amount: Double,
@@ -1150,6 +1242,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
             _isPayoutSyncing.value = true
             val fee = speed.feeEuro
             val now = System.currentTimeMillis()
+            recordPayoutRiskAlertsIfTriggered(amount = amount, currency = "EUR", now = now, destinationRef = IngBankHelpers.maskIban(destinationIban))
             val isStripe = speed == PayoutSpeed.STRIPE_INSTANT || speed == PayoutSpeed.STRIPE_STANDARD
             val isIng = speed == PayoutSpeed.ING_SEPA_INSTANT
             val isImmediate = speed == PayoutSpeed.WERO_INSTANT || speed == PayoutSpeed.INSTANT || speed == PayoutSpeed.STRIPE_INSTANT || speed == PayoutSpeed.ING_SEPA_INSTANT
@@ -1965,12 +2058,182 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 id = "default",
                 maxOrderAmount = updated.maxOrderAmount.coerceAtLeast(1.0),
                 maxDailyLoss = updated.maxDailyLoss.coerceAtLeast(1.0),
-                minConfidence = updated.minConfidence.coerceIn(0.50, 0.99)
+                minConfidence = updated.minConfidence.coerceIn(0.50, 0.99),
+                stopLossPercent = updated.stopLossPercent.coerceIn(0.1, 95.0),
+                takeProfitPercent = updated.takeProfitPercent.coerceIn(0.1, 500.0)
             )
             repository.saveBotConfig(safe)
-            _botStatusMessage.value = "Bot config saved (${safe.symbol}, max ${"%.2f".format(safe.maxOrderAmount)}, conf ${(safe.minConfidence * 100).toInt()}%)."
+            NeuralSignalAlertScheduler.sync(getApplication(), safe.signalAlertsEnabled && safe.enabled && !safe.killSwitch)
+            _botStatusMessage.value = "Bot config saved (${safe.symbol}, max ${"%.2f".format(safe.maxOrderAmount)}, conf ${(safe.minConfidence * 100).toInt()}%, SL ${"%.1f".format(safe.stopLossPercent)}%, TP ${"%.1f".format(safe.takeProfitPercent)}%)."
         }
     }
+
+    fun applyStrategyPreset(preset: StrategyPreset) {
+        viewModelScope.launch {
+            val current = repository.getBotConfigOnce()
+            val updated = current.copy(
+                strategyPreset = preset.name,
+                maxOrderAmount = preset.maxOrderAmount,
+                maxDailyLoss = preset.maxDailyLoss,
+                minConfidence = preset.minConfidence,
+                stopLossPercent = preset.stopLossPercent,
+                takeProfitPercent = preset.takeProfitPercent
+            )
+            repository.saveBotConfig(updated)
+            _botStatusMessage.value = "${preset.label} preset applied (max ${"%.0f".format(preset.maxOrderAmount)}, loss ${"%.0f".format(preset.maxDailyLoss)}, conf ${(preset.minConfidence * 100).toInt()}%, SL ${"%.1f".format(preset.stopLossPercent)}%, TP ${"%.1f".format(preset.takeProfitPercent)}%)."
+        }
+    }
+
+    fun checkStopLossTakeProfitTriggers() {
+        viewModelScope.launch {
+            val positions = repository.getAllBotPositionsOnce()
+                .filter { it.mode.equals("PAPER", ignoreCase = true) && it.status.equals("OPEN", ignoreCase = true) }
+            if (positions.isEmpty()) {
+                _botStatusMessage.value = "No open PAPER positions to check for SL/TP triggers."
+                return@launch
+            }
+            var closedCount = 0
+            val nowBase = System.currentTimeMillis()
+            positions.forEachIndexed { index, pos ->
+                val markPrice = _marketPrices.value.priceForSymbol(pos.symbol)
+                val trigger = RiskTargetsCalculator.evaluateTrigger(pos, markPrice) ?: return@forEachIndexed
+                val realized = NeuralPnlCalculator.realizedPnlOnClose(pos, markPrice)
+                val closeSide = if (pos.side.equals("BUY", ignoreCase = true)) "SELL" else "BUY"
+                val closeOrderId = "${if (trigger == RiskTargetsCalculator.TRIGGER_STOP_LOSS) "SL" else "TP"}-${(nowBase + index) % 1_000_000}"
+                val ok = repository.closePaperPositionAtomic(
+                    position = pos,
+                    exitPrice = markPrice,
+                    realizedPnl = realized,
+                    settlementOrder = BotOrderEntity(
+                        id = closeOrderId,
+                        mode = pos.mode,
+                        symbol = pos.symbol,
+                        side = closeSide,
+                        qty = pos.qty,
+                        price = markPrice,
+                        notionalAmount = pos.notionalAmount,
+                        status = if (trigger == RiskTargetsCalculator.TRIGGER_STOP_LOSS) "SL_CLOSED" else "TP_CLOSED",
+                        signalConfidence = 1.0,
+                        brokerOrderId = "paper-${closeOrderId.lowercase()}",
+                        realizedPnl = realized,
+                        createdAt = nowBase + index
+                    )
+                )
+                if (ok) closedCount++
+            }
+            _botStatusMessage.value = if (closedCount > 0) {
+                "Auto-closed $closedCount PAPER position(s) on SL/TP trigger."
+            } else {
+                "Checked ${positions.size} open PAPER position(s): no SL/TP triggers hit."
+            }
+        }
+    }
+
+    fun refreshMarketPrices() {
+        if (_isRefreshingMarketPrices.value) return
+        viewModelScope.launch {
+            _isRefreshingMarketPrices.value = true
+            try {
+                val updated = MarketDataFeedService.fetchLatest(_marketPrices.value)
+                _marketPrices.value = updated
+                _botStatusMessage.value = updated.statusNote
+            } finally {
+                _isRefreshingMarketPrices.value = false
+            }
+        }
+    }
+
+    fun convertWalletFx(fromCurrency: String, toCurrency: String, amount: Double) {
+        viewModelScope.launch {
+            if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
+                _botStatusMessage.value = "Enter a valid FX conversion amount."
+                return@launch
+            }
+            val cfg = repository.getBotConfigOnce()
+            val mode = TradingMode.fromString(cfg.activeMode)
+            val converted = _marketPrices.value.convert(amount, fromCurrency, toCurrency)
+            val ok = repository.convertWalletFxAtomic(
+                mode = mode.label,
+                fromCurrency = fromCurrency,
+                toCurrency = toCurrency,
+                fromAmount = amount,
+                toAmount = converted
+            )
+            _botStatusMessage.value = if (ok) {
+                "${mode.label} FX swapped: ${"%.2f".format(amount)} $fromCurrency → ${"%.2f".format(converted)} $toCurrency."
+            } else {
+                "Insufficient ${mode.label} $fromCurrency balance for FX swap."
+            }
+        }
+    }
+
+    fun submitKycOnboarding(request: KycSubmissionRequest) {
+        viewModelScope.launch {
+            val cfg = repository.getBotConfigOnce()
+            val readiness = neuralLiveReadiness.value
+            val token = fetchFirebaseIdTokenOrNull()
+            val result = KycOnboardingService.submit(
+                request = request,
+                liveReadiness = readiness,
+                authBearerToken = token
+            )
+            if (result.accepted) {
+                repository.saveBotConfig(
+                    cfg.copy(
+                        kycStatus = result.newState.label,
+                        kycLegalName = request.legalName.trim(),
+                        kycCountryCode = request.countryCode.trim().uppercase(),
+                        kycDocType = request.docType,
+                        kycRefId = result.referenceId,
+                        kycSubmittedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            _botStatusMessage.value = result.message
+        }
+    }
+
+    fun closePaperPosition(position: BotPositionEntity) {
+        viewModelScope.launch {
+            if (!position.mode.equals("PAPER", ignoreCase = true)) {
+                _botStatusMessage.value = "LIVE positions must be closed on your connected exchange backend."
+                return@launch
+            }
+            val exitPrice = _marketPrices.value.priceForSymbol(position.symbol)
+            val realized = NeuralPnlCalculator.realizedPnlOnClose(position, exitPrice)
+            val closeSide = if (position.side.equals("BUY", ignoreCase = true)) "SELL" else "BUY"
+            val closeOrderId = "CLS-${System.currentTimeMillis() % 1_000_000}"
+            val ok = repository.closePaperPositionAtomic(
+                position = position,
+                exitPrice = exitPrice,
+                realizedPnl = realized,
+                settlementOrder = BotOrderEntity(
+                    id = closeOrderId,
+                    mode = position.mode,
+                    symbol = position.symbol,
+                    side = closeSide,
+                    qty = position.qty,
+                    price = exitPrice,
+                    notionalAmount = position.notionalAmount,
+                    status = "FILLED",
+                    signalConfidence = 1.0,
+                    brokerOrderId = "paper-${closeOrderId.lowercase()}",
+                    realizedPnl = realized,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            _botStatusMessage.value = if (ok) {
+                val sign = if (realized >= 0.0) "+" else ""
+                "Closed ${position.symbol} @ ${"%.2f".format(exitPrice)} (Realized P&L: $sign${"%.2f".format(realized)} ${position.quoteCurrency})."
+            } else {
+                "Position already closed."
+            }
+        }
+    }
+
+    private suspend fun fetchFirebaseIdTokenOrNull(): String? = runCatching {
+        FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+    }.getOrNull()
 
     fun setBotKillSwitch(engaged: Boolean) {
         viewModelScope.launch {
@@ -1981,6 +2244,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                     enabled = if (engaged) false else current.enabled
                 )
             )
+            if (engaged) NeuralSignalAlertScheduler.sync(getApplication(), false)
             _botStatusMessage.value = if (engaged) {
                 "Emergency kill-switch ENGAGED. All trading halted immediately."
             } else {
@@ -1992,7 +2256,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
     fun resetPaperWallets() {
         viewModelScope.launch {
             repository.resetPaperWallets()
-            _botStatusMessage.value = "PAPER wallets reset to virtual starting balances and PAPER order log cleared."
+            _botStatusMessage.value = "PAPER wallets reset to virtual starting balances and PAPER order/position logs cleared."
         }
     }
 
@@ -2030,17 +2294,23 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 val cfg = repository.getBotConfigOnce()
                 val mode = TradingMode.fromString(cfg.activeMode)
                 val pair = NeuralMarketPair.forSymbol(cfg.symbol)
-                val signal = LocalNeuralSignalService.predict(pair.symbol)
+                val livePrice = _marketPrices.value.priceForSymbol(pair.symbol)
+                val signal = LocalNeuralSignalService.predict(pair.symbol, latestPrice = livePrice)
                 val orderNotional = cfg.maxOrderAmount.coerceAtLeast(1.0)
                 val wallet = repository.getWallet(mode.label, pair.quoteCurrency)
                 val available = wallet?.availableBalance ?: 0.0
                 val readiness = neuralLiveReadiness.value
+                val pnlToday = NeuralPnlCalculator.summarize(
+                    mode = mode,
+                    positions = repository.getAllBotPositionsOnce(),
+                    marketPrices = _marketPrices.value
+                )
 
                 val decision = BotRiskEvaluator.evaluate(
                     config = cfg,
                     signal = signal,
                     orderAmount = orderNotional,
-                    dailyLossSoFar = 0.0,
+                    dailyLossSoFar = pnlToday.dailyLossUsed,
                     walletAvailableBalance = available,
                     liveReadiness = readiness
                 )
@@ -2050,7 +2320,8 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 val qty = (orderNotional / signal.suggestedPrice).coerceAtLeast(0.00001)
-                val orderId = "BOT-${System.currentTimeMillis() % 1_000_000}"
+                val now = System.currentTimeMillis()
+                val orderId = "BOT-${now % 1_000_000}"
 
                 if (mode == TradingMode.PAPER) {
                     val locked = repository.debitWalletAtomic(mode.label, pair.quoteCurrency, orderNotional)
@@ -2069,10 +2340,28 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         status = "FILLED",
                         signalConfidence = signal.confidence,
                         brokerOrderId = "paper-${orderId.lowercase()}",
-                        createdAt = System.currentTimeMillis()
+                        createdAt = now
                     )
                     repository.saveBotOrder(order)
-                    _botStatusMessage.value = "PAPER ${signal.side} ${signal.symbol} filled (${(signal.confidence * 100).toInt()}% conf, ${"%.2f".format(orderNotional)} ${pair.quoteCurrency})."
+                    val slPrice = RiskTargetsCalculator.stopLossPrice(signal.suggestedPrice, signal.side, cfg.stopLossPercent)
+                    val tpPrice = RiskTargetsCalculator.takeProfitPrice(signal.suggestedPrice, signal.side, cfg.takeProfitPercent)
+                    repository.saveBotPosition(
+                        BotPositionEntity(
+                            id = "POS-${now % 1_000_000}",
+                            mode = mode.label,
+                            symbol = signal.symbol,
+                            side = signal.side,
+                            qty = qty,
+                            entryPrice = signal.suggestedPrice,
+                            notionalAmount = orderNotional,
+                            quoteCurrency = pair.quoteCurrency,
+                            status = "OPEN",
+                            openedAt = now,
+                            stopLossPrice = slPrice,
+                            takeProfitPrice = tpPrice
+                        )
+                    )
+                    _botStatusMessage.value = "PAPER ${signal.side} ${signal.symbol} filled & position opened (${(signal.confidence * 100).toInt()}% conf, ${"%.2f".format(orderNotional)} ${pair.quoteCurrency})."
                 } else {
                     val locked = repository.lockWalletFundsAtomic(mode.label, pair.quoteCurrency, orderNotional)
                     if (!locked) {
@@ -2085,7 +2374,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                         notionalAmount = orderNotional,
                         idempotencyKey = java.util.UUID.randomUUID().toString(),
                         liveReadiness = readiness,
-                        authBearerToken = null
+                        authBearerToken = fetchFirebaseIdTokenOrNull()
                     )
                     if (result.success) {
                         repository.saveBotOrder(
@@ -2100,7 +2389,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                                 status = result.status,
                                 signalConfidence = signal.confidence,
                                 brokerOrderId = result.brokerOrderId.orEmpty(),
-                                createdAt = System.currentTimeMillis()
+                                createdAt = now
                             )
                         )
                     } else {
@@ -2129,6 +2418,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 _botStatusMessage.value = "LIVE Wise payout blocked: ${readiness.missingRequirements.joinToString(", ")}."
                 return@launch
             }
+            recordPayoutRiskAlertsIfTriggered(amount = amount, currency = corridor.currency, now = System.currentTimeMillis(), destinationRef = recipientId.trim().takeLast(6))
 
             val locked = repository.lockWalletFundsAtomic(mode.label, walletCurrency, amount)
             if (!locked) {
@@ -2142,7 +2432,8 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 amount = amount,
                 recipientId = recipientId,
                 reference = "Oistars Billings ${corridor.currency} Payout",
-                liveReadiness = readiness
+                liveReadiness = readiness,
+                authBearerToken = fetchFirebaseIdTokenOrNull()
             )
 
             if (result.success) {

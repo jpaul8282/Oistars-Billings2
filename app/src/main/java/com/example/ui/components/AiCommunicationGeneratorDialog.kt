@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +70,7 @@ import com.example.data.service.InvoiceCommunicationTone
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusPaid
+import com.oistars.billings.R
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -139,20 +141,20 @@ fun AiCommunicationGeneratorDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "AI Invoice Communication",
+                            text = stringResource(R.string.ai_comm_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Server-side Genkit & Gemini generator",
+                            text = stringResource(R.string.ai_comm_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                 }
             }
 
@@ -178,7 +180,7 @@ fun AiCommunicationGeneratorDialog(
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Invoice: ${invoiceId.ifBlank { "INV-DRAFT" }} • Due: $dueDate",
+                            text = stringResource(R.string.ai_comm_invoice_meta, invoiceId.ifBlank { "INV-DRAFT" }, dueDate),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -196,7 +198,7 @@ fun AiCommunicationGeneratorDialog(
 
             // Tone Selection
             Text(
-                text = "Select Tone & Communication Style",
+                text = stringResource(R.string.ai_comm_tone_label),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -238,8 +240,8 @@ fun AiCommunicationGeneratorDialog(
             OutlinedTextField(
                 value = customInstructions,
                 onValueChange = { customInstructions = it },
-                label = { Text("Special instructions or terms (optional)") },
-                placeholder = { Text("e.g. Include 5% early settlement discount if paid in 3 days") },
+                label = { Text(stringResource(R.string.ai_comm_instructions_label)) },
+                placeholder = { Text(stringResource(R.string.ai_comm_instructions_hint)) },
                 maxLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -283,11 +285,11 @@ fun AiCommunicationGeneratorDialog(
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generating Communication with Gemini...")
+                    Text(stringResource(R.string.ai_comm_generating))
                 } else {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (generatedResult == null) "Generate AI Communication" else "Regenerate Message")
+                    Text(if (generatedResult == null) stringResource(R.string.ai_comm_generate_btn) else stringResource(R.string.ai_comm_regenerate_btn))
                 }
             }
 
@@ -309,13 +311,13 @@ fun AiCommunicationGeneratorDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Generated Preview (Editable)",
+                                text = stringResource(R.string.ai_comm_preview_title),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = OceanBlue
                             )
                             Text(
-                                text = "Source: ${generatedResult?.source ?: "server"}",
+                                text = stringResource(R.string.ai_comm_source, generatedResult?.source ?: "server"),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -324,7 +326,7 @@ fun AiCommunicationGeneratorDialog(
                         if (generatedResult?.subject?.isNotBlank() == true) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Subject: ${generatedResult?.subject}",
+                                text = stringResource(R.string.ai_comm_subject, generatedResult?.subject ?: ""),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -355,7 +357,7 @@ fun AiCommunicationGeneratorDialog(
                                 Button(
                                     onClick = {
                                         onApplyToInvoiceNotes(editableOutputText)
-                                        Toast.makeText(context, "Note applied to invoice!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.ai_comm_note_applied), Toast.LENGTH_SHORT).show()
                                         onDismiss()
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = StatusPaid),
@@ -365,7 +367,7 @@ fun AiCommunicationGeneratorDialog(
                                 ) {
                                     Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Insert to Notes", fontSize = 12.sp)
+                                    Text(stringResource(R.string.ai_comm_insert_notes), fontSize = 12.sp)
                                 }
                             }
 
@@ -374,7 +376,7 @@ fun AiCommunicationGeneratorDialog(
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val clip = ClipData.newPlainText("Invoice Communication", editableOutputText)
                                     clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.ai_comm_copied), Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -382,7 +384,7 @@ fun AiCommunicationGeneratorDialog(
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Copy", fontSize = 12.sp)
+                                Text(stringResource(R.string.ai_comm_copy), fontSize = 12.sp)
                             }
 
                             IconButton(
@@ -392,11 +394,11 @@ fun AiCommunicationGeneratorDialog(
                                         putExtra(Intent.EXTRA_TEXT, editableOutputText)
                                         type = "text/plain"
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Send Communication"))
+                                    context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.ai_comm_share_chooser)))
                                 },
                                 modifier = Modifier.testTag("ai_share_note_btn")
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = "Share", tint = OceanBlue)
+                                Icon(Icons.Default.Share, contentDescription = stringResource(R.string.ai_comm_share_cd), tint = OceanBlue)
                             }
                         }
                     }

@@ -160,16 +160,16 @@ fun AegisIdentityPanel(
                         }
                         Column {
                             Text(
-                                text = "Aegis Device Identity (DID)",
+                                text = stringResource(R.string.aegis_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (state.profile?.isHardwareKeystore == true) {
-                                    "Android Keystore • EC P-256"
+                                    stringResource(R.string.aegis_hw_keystore)
                                 } else {
-                                    "EC P-256 Session Key"
+                                    stringResource(R.string.aegis_sw_keystore)
                                 },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -182,7 +182,7 @@ fun AegisIdentityPanel(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "ACTIVE",
+                            text = stringResource(R.string.aegis_active_badge),
                             color = successColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -191,7 +191,7 @@ fun AegisIdentityPanel(
                     }
                 }
 
-                val didText = state.profile?.did ?: "Provisioning..."
+                val didText = state.profile?.did ?: stringResource(R.string.aegis_provisioning)
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(10.dp),
@@ -228,7 +228,7 @@ fun AegisIdentityPanel(
                         ) {
                             Icon(
                                 imageVector = if (copiedDid) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
-                                contentDescription = "Copy Aegis DID",
+                                contentDescription = stringResource(R.string.aegis_copy_did_cd),
                                 tint = if (copiedDid) successColor else OceanBlue,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -248,7 +248,9 @@ fun AegisIdentityPanel(
                         modifier = Modifier.testTag("aegis_session_status_badge")
                     ) {
                         Text(
-                            text = if (sessionActive) "SESSION VERIFIED" else "SESSION PENDING",
+                            text = stringResource(
+                                if (sessionActive) R.string.aegis_session_verified else R.string.aegis_session_pending
+                            ),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (sessionActive) successColor else OceanBlue,
@@ -260,7 +262,7 @@ fun AegisIdentityPanel(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "REPLAY GUARD (${state.replayGuardCount})",
+                            text = stringResource(R.string.aegis_replay_guard, state.replayGuardCount),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = OceanBlue,
@@ -288,13 +290,13 @@ fun AegisIdentityPanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Require Key Challenge on Sensitive Actions",
+                            text = stringResource(R.string.aegis_stepup_title),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Signs a fresh nonce before containment approvals & policy changes",
+                            text = stringResource(R.string.aegis_stepup_sub),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -322,7 +324,7 @@ fun AegisIdentityPanel(
                     ) {
                         Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Verify Challenge", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(stringResource(R.string.aegis_verify_challenge), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onRotateIdentity,
@@ -333,7 +335,7 @@ fun AegisIdentityPanel(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Rotate", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.aegis_rotate), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -360,20 +362,22 @@ fun AegisIdentityPanel(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = if (ch.verified) "ECDSA Challenge Verified" else "Challenge Failed",
+                                    text = stringResource(
+                                        if (ch.verified) R.string.aegis_challenge_ok else R.string.aegis_challenge_fail
+                                    ),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (ch.verified) successColor else dangerColor
                                 )
                             }
                             Text(
-                                text = "Nonce: ${ch.nonceHex.take(24)}…",
+                                text = stringResource(R.string.aegis_nonce, ch.nonceHex.take(24)),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Signature: ${ch.signatureHex.take(28)}…",
+                                text = stringResource(R.string.aegis_signature, ch.signatureHex.take(28)),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -403,14 +407,14 @@ fun AegisIdentityPanel(
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "Zero-Disclosure Attestation",
+                        text = stringResource(R.string.aegis_zk_title),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Text(
-                    text = "Compute a salted SHA-256 commitment proof without storing or transmitting your private claim.",
+                    text = stringResource(R.string.aegis_zk_sub),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -438,7 +442,7 @@ fun AegisIdentityPanel(
                 OutlinedTextField(
                     value = secretClaimInput,
                     onValueChange = { secretClaimInput = it },
-                    label = { Text("Private claim (never stored)") },
+                    label = { Text(stringResource(R.string.aegis_zk_claim_label)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier
@@ -463,7 +467,7 @@ fun AegisIdentityPanel(
                 ) {
                     Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Generate Blinded Proof", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.aegis_zk_generate), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
 
                 state.lastProof?.let { proof ->
@@ -479,14 +483,14 @@ fun AegisIdentityPanel(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Verified Claim: ${proof.statement}",
+                                text = stringResource(R.string.aegis_zk_verified, proof.statement),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = successColor
                             )
-                            Text("Commitment: ${proof.commitmentHex}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Challenge: ${proof.challengeHex}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Proof Hash: ${proof.proofHash}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(stringResource(R.string.aegis_zk_commitment, proof.commitmentHex), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.aegis_zk_challenge, proof.challengeHex), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.aegis_zk_hash, proof.proofHash), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -517,7 +521,7 @@ fun AegisIdentityPanel(
                     ) {
                         Icon(Icons.Default.Security, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Merkle Audit Chain",
+                            text = stringResource(R.string.aegis_merkle_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -529,7 +533,7 @@ fun AegisIdentityPanel(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (valid) "INTACT" else "ALERT",
+                            text = stringResource(if (valid) R.string.aegis_merkle_intact else R.string.aegis_merkle_alert),
                             color = if (valid) successColor else dangerColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -540,10 +544,10 @@ fun AegisIdentityPanel(
 
                 val rootText = state.verificationReport?.computedMerkleRoot?.take(28) ?: "—"
                 val sigInfo = state.verificationReport?.let { rep ->
-                    if (rep.signaturesChecked > 0) " • ${rep.signaturesChecked} signed" else ""
+                    if (rep.signaturesChecked > 0) stringResource(R.string.aegis_merkle_signed, rep.signaturesChecked) else ""
                 }.orEmpty()
                 Text(
-                    text = "Merkle Root: ${rootText}… (${state.auditChain.size} blocks$sigInfo)",
+                    text = stringResource(R.string.aegis_merkle_root, rootText, state.auditChain.size, sigInfo),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -551,9 +555,9 @@ fun AegisIdentityPanel(
 
                 Text(
                     text = when {
-                        state.isSyncingCloud -> "Syncing append-only audit chain with Cloud Firestore…"
-                        state.cloudSyncError != null -> "Offline fallback active • ${state.syncedRemoteBlocksCount} synced"
-                        else -> "Cloud Firestore synced: ${state.syncedRemoteBlocksCount} / ${state.auditChain.size} blocks"
+                        state.isSyncingCloud -> stringResource(R.string.aegis_cloud_syncing)
+                        state.cloudSyncError != null -> stringResource(R.string.aegis_cloud_offline, state.syncedRemoteBlocksCount)
+                        else -> stringResource(R.string.aegis_cloud_synced, state.syncedRemoteBlocksCount, state.auditChain.size)
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -570,7 +574,7 @@ fun AegisIdentityPanel(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Verify Chain Integrity", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.aegis_verify_chain), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
 
                 Row(
@@ -588,7 +592,11 @@ fun AegisIdentityPanel(
                     ) {
                         Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (state.isSyncingCloud) "Syncing…" else "Sync Cloud", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = stringResource(if (state.isSyncingCloud) R.string.aegis_syncing else R.string.aegis_sync_cloud),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -610,7 +618,11 @@ fun AegisIdentityPanel(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (copiedAuditJson) "Copied JSON" else "Copy JSON", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = stringResource(if (copiedAuditJson) R.string.aegis_copied_json else R.string.aegis_copy_json),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 
@@ -636,7 +648,7 @@ fun AegisIdentityPanel(
                 OutlinedTextField(
                     value = auditSearchQuery,
                     onValueChange = { auditSearchQuery = it },
-                    label = { Text("Filter audit blocks") },
+                    label = { Text(stringResource(R.string.aegis_filter_label)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     modifier = Modifier
@@ -662,7 +674,7 @@ fun AegisIdentityPanel(
 
                 if (filteredBlocks.isEmpty()) {
                     Text(
-                        text = "No audit blocks match the current filter.",
+                        text = stringResource(R.string.aegis_filter_empty),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

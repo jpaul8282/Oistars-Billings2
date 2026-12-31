@@ -54,19 +54,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.ClientEntity
+import com.example.data.local.LineItemTemplateStore
 import com.example.data.model.InvoiceItem
 import com.example.data.model.InvoiceStatus
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusPaid
+import com.oistars.billings.R
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,6 +91,10 @@ fun QuickCreateInvoiceDialog(
     onOpenFullEditor: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val templateStore = remember { LineItemTemplateStore(context) }
+    val templates = remember { templateStore.loadAll() }
+
     // Client selection state
     var isNewClient by remember { mutableStateOf(clients.isEmpty()) }
     var selectedClientId by remember { mutableStateOf(clients.firstOrNull()?.id ?: "") }
@@ -102,34 +110,44 @@ fun QuickCreateInvoiceDialog(
     var description by remember { mutableStateOf("Monthly E-Commerce Retainer") }
     var amountText by remember { mutableStateOf("750.00") }
     var quantityText by remember { mutableStateOf("1") }
+    var discountText by remember { mutableStateOf("0") }
     var selectedTaxRate by remember { mutableDoubleStateOf(21.0) }
     var selectedCurrency by remember { mutableStateOf(currentClient?.currency ?: "EUR") }
-    var paymentTerms by remember { mutableStateOf("Net 14 Days") }
-    var notesText by remember { mutableStateOf("Thank you for your business. Payment via SEPA/iDEAL.") }
+    var paymentTerms by remember { mutableStateOf(context.getString(R.string.create_inv_term_net14)) }
+    var notesText by remember { mutableStateOf(context.getString(R.string.quick_inv_default_note)) }
 
     val quickDescriptionSuggestions = listOf(
-        "Monthly Retainer",
-        "E-Commerce Maintenance",
-        "Consulting Services",
-        "Store Optimization",
-        "Custom Feature Dev"
+        stringResource(R.string.quick_inv_sug_retainer),
+        stringResource(R.string.quick_inv_sug_maintenance),
+        stringResource(R.string.quick_inv_sug_consulting),
+        stringResource(R.string.quick_inv_sug_optimization),
+        stringResource(R.string.quick_inv_sug_custom_dev)
     )
 
     // Derived Financial Math
     val parsedAmount by remember {
-        derivedStateOf { amountText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0 }
+        derivedStateOf { amountText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0 }
     }
     val parsedQty by remember {
-        derivedStateOf { quantityText.toDoubleOrNull()?.coerceAtLeast(0.1) ?: 1.0 }
+        derivedStateOf { quantityText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.1) ?: 1.0 }
+    }
+    val parsedDiscount by remember {
+        derivedStateOf { discountText.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0 }
     }
     val subtotal by remember {
         derivedStateOf { parsedAmount * parsedQty }
     }
+    val discountAmount by remember {
+        derivedStateOf { subtotal * (parsedDiscount / 100.0) }
+    }
+    val taxableBase by remember {
+        derivedStateOf { (subtotal - discountAmount).coerceAtLeast(0.0) }
+    }
     val taxAmount by remember {
-        derivedStateOf { subtotal * (selectedTaxRate / 100.0) }
+        derivedStateOf { taxableBase * (selectedTaxRate / 100.0) }
     }
     val totalAmount by remember {
-        derivedStateOf { subtotal + taxAmount }
+        derivedStateOf { taxableBase + taxAmount }
     }
 
     val isFormValid by remember {
@@ -171,19 +189,19 @@ fun QuickCreateInvoiceDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Quick Create Invoice",
+                            text = stringResource(R.string.quick_inv_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Fast client invoice generation",
+                            text = stringResource(R.string.quick_inv_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                 }
             }
         },
@@ -196,7 +214,7 @@ fun QuickCreateInvoiceDialog(
             ) {
                 // Section 1: Client Selection
                 Text(
-                    text = "Client Details",
+                    text = stringResource(R.string.quick_inv_client_details),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.primary
@@ -209,10 +227,10 @@ fun QuickCreateInvoiceDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedTextField(
-                            value = currentClient?.let { "${it.name} (${it.id})" } ?: "Select Client",
+                            value = currentClient?.let { "${it.name} (${it.id})" } ?: stringResource(R.string.quick_inv_select_client),
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Select Client") },
+                            label = { Text(stringResource(R.string.quick_inv_select_client)) },
                             leadingIcon = {
                                 Icon(Icons.Default.Person, contentDescription = null, tint = OceanBlue)
                             },
@@ -255,15 +273,15 @@ fun QuickCreateInvoiceDialog(
                         TextButton(onClick = { isNewClient = true }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New Client", fontSize = 12.sp)
+                            Text(stringResource(R.string.quick_inv_new_client), fontSize = 12.sp)
                         }
                     }
                 } else {
                     OutlinedTextField(
                         value = customClientName,
                         onValueChange = { customClientName = it },
-                        label = { Text("Client or Company Name *") },
-                        placeholder = { Text("e.g. Nordic Gourmet B.V.") },
+                        label = { Text(stringResource(R.string.quick_inv_client_name)) },
+                        placeholder = { Text(stringResource(R.string.quick_inv_client_name_hint)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -273,8 +291,8 @@ fun QuickCreateInvoiceDialog(
                     OutlinedTextField(
                         value = customClientEmail,
                         onValueChange = { customClientEmail = it },
-                        label = { Text("Client Email") },
-                        placeholder = { Text("billing@company.com") },
+                        label = { Text(stringResource(R.string.quick_inv_client_email)) },
+                        placeholder = { Text(stringResource(R.string.quick_inv_client_email_hint)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth()
@@ -286,7 +304,7 @@ fun QuickCreateInvoiceDialog(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = { isNewClient = false }) {
-                                Text("Select Existing Client", fontSize = 12.sp)
+                                Text(stringResource(R.string.quick_inv_select_existing), fontSize = 12.sp)
                             }
                         }
                     }
@@ -294,7 +312,7 @@ fun QuickCreateInvoiceDialog(
 
                 // Section 2: Invoice Item Description & Suggestions
                 Text(
-                    text = "Invoice Item & Services",
+                    text = stringResource(R.string.quick_inv_item_section),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.primary
@@ -303,8 +321,8 @@ fun QuickCreateInvoiceDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Service Description *") },
-                    placeholder = { Text("e.g. Monthly E-Commerce Retainer") },
+                    label = { Text(stringResource(R.string.quick_inv_desc_label)) },
+                    placeholder = { Text(stringResource(R.string.quick_inv_desc_hint)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -335,29 +353,68 @@ fun QuickCreateInvoiceDialog(
                     }
                 }
 
-                // Section 3: Amount, Quantity & Currency
+                if (templates.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.tpl_section_label),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        templates.forEach { tpl ->
+                            FilterChip(
+                                selected = description == tpl.description,
+                                onClick = {
+                                    description = tpl.description
+                                    quantityText = if (tpl.defaultQuantity % 1.0 == 0.0) tpl.defaultQuantity.toInt().toString() else tpl.defaultQuantity.toString()
+                                    amountText = String.format(Locale.US, "%.2f", tpl.unitPrice)
+                                    selectedTaxRate = tpl.taxRate
+                                    discountText = if (tpl.discountPercent > 0.0) tpl.discountPercent.toInt().toString() else "0"
+                                },
+                                label = { Text("${tpl.description} (${Formatters.formatCurrency(tpl.unitPrice, selectedCurrency)})", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                // Section 3: Amount, Quantity & Discount
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("Unit Price ($selectedCurrency) *") },
+                        label = { Text(stringResource(R.string.quick_inv_unit_price, selectedCurrency)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
-                            .weight(1.4f)
+                            .weight(1.3f)
                             .testTag("quick_invoice_amount_input")
                     )
 
                     OutlinedTextField(
                         value = quantityText,
                         onValueChange = { quantityText = it },
-                        label = { Text("Qty") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(R.string.quick_inv_qty)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(0.8f)
+                        modifier = Modifier.weight(0.7f)
+                    )
+
+                    OutlinedTextField(
+                        value = discountText,
+                        onValueChange = { discountText = it },
+                        label = { Text(stringResource(R.string.inv_discount_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .testTag("quick_invoice_discount_input")
                     )
                 }
 
@@ -368,7 +425,7 @@ fun QuickCreateInvoiceDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Currency", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.quick_inv_currency), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("EUR", "USD", "GBP").forEach { curr ->
                                 FilterChip(
@@ -381,7 +438,7 @@ fun QuickCreateInvoiceDialog(
                     }
 
                     Column {
-                        Text("Tax / VAT", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.quick_inv_tax_vat), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(0.0, 9.0, 21.0).forEach { rate ->
                                 FilterChip(
@@ -396,14 +453,19 @@ fun QuickCreateInvoiceDialog(
 
                 // Payment Terms
                 Column {
-                    Text("Payment Terms", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.quick_inv_payment_terms), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("Due on Receipt", "Net 7 Days", "Net 14 Days", "Net 30 Days").forEach { term ->
+                        listOf(
+                            stringResource(R.string.create_inv_term_due),
+                            stringResource(R.string.create_inv_term_net7),
+                            stringResource(R.string.create_inv_term_net14),
+                            stringResource(R.string.create_inv_term_net30)
+                        ).forEach { term ->
                             FilterChip(
                                 selected = paymentTerms == term,
                                 onClick = { paymentTerms = term },
@@ -428,8 +490,18 @@ fun QuickCreateInvoiceDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Subtotal:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.quick_inv_subtotal), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Formatters.formatCurrency(subtotal, selectedCurrency), fontSize = 12.sp)
+                        }
+                        if (discountAmount > 0.0) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(stringResource(R.string.inv_discount_total), fontSize = 12.sp, color = StatusPaid)
+                                Text("-${Formatters.formatCurrency(discountAmount, selectedCurrency)}", fontSize = 12.sp, color = StatusPaid)
+                            }
                         }
                         if (taxAmount > 0.0) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -437,7 +509,7 @@ fun QuickCreateInvoiceDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Tax (${selectedTaxRate.toInt()}%):", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.quick_inv_tax_line, selectedTaxRate.toInt()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(Formatters.formatCurrency(taxAmount, selectedCurrency), fontSize = 12.sp)
                             }
                         }
@@ -447,7 +519,7 @@ fun QuickCreateInvoiceDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Total Invoice Amount:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(stringResource(R.string.quick_inv_total), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(
                                 text = Formatters.formatCurrency(totalAmount, selectedCurrency),
                                 fontWeight = FontWeight.Bold,
@@ -463,7 +535,7 @@ fun QuickCreateInvoiceDialog(
                         onClick = onOpenFullEditor,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
-                        Text("Need multiple line items? Open Full Editor", fontSize = 12.sp)
+                        Text(stringResource(R.string.quick_inv_open_full), fontSize = 12.sp)
                     }
                 }
             }
@@ -485,7 +557,7 @@ fun QuickCreateInvoiceDialog(
                             quantity = parsedQty,
                             unitPrice = parsedAmount,
                             taxRate = selectedTaxRate,
-                            discountPercent = 0.0
+                            discountPercent = parsedDiscount
                         )
 
                         onSaveInvoice(
@@ -510,7 +582,7 @@ fun QuickCreateInvoiceDialog(
             ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Create Invoice", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.quick_inv_create_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -518,7 +590,7 @@ fun QuickCreateInvoiceDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("quick_invoice_cancel_btn")
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )

@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,7 @@ import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPending
+import com.oistars.billings.R
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,9 +135,9 @@ fun SecurityOperationsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Security Operations Center", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(stringResource(R.string.sec_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(
-                            text = "Live Threat Detection • AI Risk • Auto-Containment",
+                            text = stringResource(R.string.sec_subtitle),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -150,7 +152,7 @@ fun SecurityOperationsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Navigate Back"
+                            contentDescription = stringResource(R.string.sec_back_cd)
                         )
                     }
                 },
@@ -181,11 +183,11 @@ fun SecurityOperationsScreen(
             // Tab Switcher
             item {
                 val tabs = buildList {
-                    add("Threats (${threats.size})")
-                    add("Firewall & Auto-Contain")
-                    add("Approvals (${pendingApprovals.size})")
-                    add("Audit Logs (${auditLogs.size})")
-                    if (aegisState != null) add("Aegis Identity")
+                    add(stringResource(R.string.sec_tab_threats, threats.size))
+                    add(stringResource(R.string.sec_tab_firewall))
+                    add(stringResource(R.string.sec_tab_approvals, pendingApprovals.size))
+                    add(stringResource(R.string.sec_tab_audit, auditLogs.size))
+                    if (aegisState != null) add(stringResource(R.string.sec_tab_aegis))
                 }
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab,
@@ -215,8 +217,8 @@ fun SecurityOperationsScreen(
                     if (threats.isEmpty()) {
                         item {
                             EmptySecurityStateCard(
-                                title = "No active threats detected",
-                                subtitle = "All WAF rules and settlement webhooks are operating cleanly."
+                                title = stringResource(R.string.sec_empty_threats_title),
+                                subtitle = stringResource(R.string.sec_empty_threats_sub)
                             )
                         }
                     } else {
@@ -248,8 +250,8 @@ fun SecurityOperationsScreen(
                     if (pendingApprovals.isEmpty()) {
                         item {
                             EmptySecurityStateCard(
-                                title = "Human approval queue is clear",
-                                subtitle = "Critical breaches and payout-impacting threats requiring operator sign-off appear here."
+                                title = stringResource(R.string.sec_empty_approvals_title),
+                                subtitle = stringResource(R.string.sec_empty_approvals_sub)
                             )
                         }
                     } else {
@@ -325,7 +327,7 @@ private fun SecurityPostureHeroCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Shield,
-                            contentDescription = "SOC Shield",
+                            contentDescription = stringResource(R.string.sec_shield_cd),
                             tint = StatusPaid,
                             modifier = Modifier
                                 .padding(8.dp)
@@ -335,7 +337,7 @@ private fun SecurityPostureHeroCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "PERIMETER POSTURE SCORE",
+                            text = stringResource(R.string.sec_posture_eyebrow),
                             color = Color.White.copy(alpha = 0.7f),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -356,9 +358,9 @@ private fun SecurityPostureHeroCard(
                 ) {
                     Text(
                         text = if (metrics.pendingHumanApprovalsCount > 0) {
-                            "${metrics.pendingHumanApprovalsCount} HITL Pending"
+                            stringResource(R.string.sec_hitl_pending, metrics.pendingHumanApprovalsCount)
                         } else {
-                            "Perimeter Guarded"
+                            stringResource(R.string.sec_perimeter_guarded)
                         },
                         color = if (metrics.pendingHumanApprovalsCount > 0) AccentGold else StatusPaid,
                         fontSize = 11.sp,
@@ -373,19 +375,19 @@ private fun SecurityPostureHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PostureMiniStat(
-                    label = "Active Threats",
+                    label = stringResource(R.string.sec_stat_active_threats),
                     value = "${metrics.activeThreatsCount}",
                     color = if (metrics.activeThreatsCount > 0) AccentGold else StatusPaid,
                     modifier = Modifier.weight(1f)
                 )
                 PostureMiniStat(
-                    label = "WAF Blocked",
+                    label = stringResource(R.string.sec_stat_waf_blocked),
                     value = "${metrics.firewallBreachesBlocked}",
                     color = OceanBlue,
                     modifier = Modifier.weight(1f)
                 )
                 PostureMiniStat(
-                    label = "Contained",
+                    label = stringResource(R.string.sec_stat_contained),
                     value = "${metrics.autoContainedCount}",
                     color = StatusPaid,
                     modifier = Modifier.weight(1f)
@@ -393,7 +395,7 @@ private fun SecurityPostureHeroCard(
             }
 
             Text(
-                text = "Last live perimeter inspection: ${Formatters.formatRelativeTime(metrics.lastScanAt)}",
+                text = stringResource(R.string.sec_last_inspection, Formatters.formatRelativeTime(metrics.lastScanAt)),
                 color = Color.White.copy(alpha = 0.7f),
                 fontSize = 11.sp
             )
@@ -418,7 +420,7 @@ private fun SecurityPostureHeroCard(
                         Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Perimeter Scan", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.sec_btn_scan), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
 
                 OutlinedButton(
@@ -437,7 +439,7 @@ private fun SecurityPostureHeroCard(
                 ) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = AccentGold, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Test Breach", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.sec_btn_test_breach), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -551,12 +553,12 @@ private fun ThreatDetectionCard(
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Firewall Breach Rule: ${threat.firewallRuleMatched} • Endpoint: ${threat.targetEndpoint}",
+                        text = stringResource(R.string.sec_threat_rule_line, threat.firewallRuleMatched, threat.targetEndpoint),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Source IP: ${threat.sourceIp} • Vector: ${threat.breachType}",
+                        text = stringResource(R.string.sec_threat_source_line, threat.sourceIp, threat.breachType),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -579,7 +581,7 @@ private fun ThreatDetectionCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("AI Risk Assessment", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = OceanBlue)
+                                Text(stringResource(R.string.sec_ai_risk_title), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = OceanBlue)
                             }
                             Text(
                                 text = "${threat.aiRiskScore}/100 (${threat.aiRiskLevel})",
@@ -599,7 +601,7 @@ private fun ThreatDetectionCard(
                         )
                         if (threat.aiRecommendedAction.isNotBlank()) {
                             Text(
-                                text = "Action: ${threat.aiRecommendedAction}",
+                                text = stringResource(R.string.sec_ai_action_prefix, threat.aiRecommendedAction),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -630,7 +632,7 @@ private fun ThreatDetectionCard(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("AI Re-Score", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.sec_btn_ai_rescore), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
                 if (threat.containmentStatus == ContainmentStatus.PENDING_HUMAN_APPROVAL ||
@@ -647,7 +649,7 @@ private fun ThreatDetectionCard(
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Contain", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sec_btn_contain), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -656,7 +658,7 @@ private fun ThreatDetectionCard(
                             .minimumInteractiveComponentSize()
                             .testTag("btn_dismiss_threat_${threat.id}")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Dismiss Threat", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.sec_dismiss_threat_cd), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -691,7 +693,7 @@ private fun ContainmentPolicyCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Policy, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Automated Containment & WAF Policy", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(stringResource(R.string.sec_policy_title), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
 
             Row(
@@ -700,8 +702,8 @@ private fun ContainmentPolicyCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Automated Edge Containment", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Auto-block threats when AI risk exceeds threshold", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.sec_policy_auto_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.sec_policy_auto_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = autoContain,
@@ -712,7 +714,7 @@ private fun ContainmentPolicyCard(
 
             Column {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Auto-Contain AI Risk Threshold", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.sec_policy_threshold), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("$threshold / 100", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OceanBlue)
                 }
                 Slider(
@@ -729,8 +731,8 @@ private fun ContainmentPolicyCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Human Sign-Off on Payout Freeze", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Require HITL approval before freezing Wero/SEPA draws", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.sec_policy_hitl_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.sec_policy_hitl_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = hitlPayoutGate,
@@ -745,8 +747,8 @@ private fun ContainmentPolicyCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Strict L7 WAF Enforcement", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Enforce HMAC & SQLi blocking across all endpoints", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.sec_policy_waf_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.sec_policy_waf_sub), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = strictWaf,
@@ -775,7 +777,7 @@ private fun ContainmentPolicyCard(
             ) {
                 Icon(Icons.Default.GppGood, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save Containment Policy", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.sec_policy_save), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -811,7 +813,7 @@ private fun FirewallRuleCard(rule: FirewallRuleStatus) {
                 Column {
                     Text(text = "${rule.ruleId} • ${rule.name}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(
-                        text = "${rule.layer} • Mode: ${rule.mode}",
+                        text = stringResource(R.string.sec_rule_meta, rule.layer, rule.mode),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -820,7 +822,7 @@ private fun FirewallRuleCard(rule: FirewallRuleStatus) {
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${rule.blockedCount} blocked",
+                    text = stringResource(R.string.sec_rule_blocked, rule.blockedCount),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = OceanBlue
@@ -867,15 +869,15 @@ private fun HumanApprovalQueueCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Security, contentDescription = null, tint = StatusOverdue, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("OPERATOR SIGN-OFF REQUIRED", color = StatusOverdue, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    Text(stringResource(R.string.sec_approval_eyebrow), color = StatusOverdue, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                 }
-                Text("Risk ${threat.aiRiskScore}/100", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = StatusOverdue)
+                Text(stringResource(R.string.sec_approval_risk, threat.aiRiskScore), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = StatusOverdue)
             }
 
             Text(text = threat.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(text = threat.aiRecommendedAction.ifBlank { threat.description }, fontSize = 12.sp)
             Text(
-                text = "Assigned Operator: $operatorName • Target: ${threat.targetEndpoint}",
+                text = stringResource(R.string.sec_approval_operator, operatorName, threat.targetEndpoint),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -897,7 +899,7 @@ private fun HumanApprovalQueueCard(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Approve Containment", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.sec_approval_approve), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
 
                 OutlinedButton(
@@ -907,7 +909,7 @@ private fun HumanApprovalQueueCard(
                         .height(48.dp)
                         .testTag("btn_hitl_dismiss_${threat.id}")
                 ) {
-                    Text("Dismiss", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.sec_approval_dismiss), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }
@@ -977,7 +979,7 @@ private fun SecurityAuditLogCard(entry: SecurityAuditLogEntry) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Actor: ${entry.actor} • Ref: ${entry.threatId}",
+                    text = stringResource(R.string.sec_audit_meta, entry.actor, entry.threatId),
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )

@@ -21,9 +21,10 @@ import kotlinx.coroutines.CoroutineScope
         ExpenseEntity::class,
         WalletEntity::class,
         BotConfigEntity::class,
-        BotOrderEntity::class
+        BotOrderEntity::class,
+        BotPositionEntity::class
     ],
-    version = 7,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(StringListConverter::class)
@@ -38,6 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun walletDao(): WalletDao
     abstract fun botConfigDao(): BotConfigDao
     abstract fun botOrderDao(): BotOrderDao
+    abstract fun botPositionDao(): BotPositionDao
 
     companion object {
         @Volatile
@@ -97,14 +99,83 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensurePayoutsTableExists(db)
+                ensureOrdersTableExists(db)
+                ensureExpensesTableExists(db)
+                ensureTradingTablesExist(db)
+                ensureColumnExists(db, "bot_configs", "signalAlertsEnabled", "INTEGER NOT NULL DEFAULT 0")
+                ensureColumnExists(db, "bot_configs", "kycLegalName", "TEXT NOT NULL DEFAULT ''")
+                ensureColumnExists(db, "bot_configs", "kycCountryCode", "TEXT NOT NULL DEFAULT 'NL'")
+                ensureColumnExists(db, "bot_configs", "kycDocType", "TEXT NOT NULL DEFAULT 'Passport'")
+                ensureColumnExists(db, "bot_configs", "kycRefId", "TEXT NOT NULL DEFAULT ''")
+                ensureColumnExists(db, "bot_configs", "kycSubmittedAt", "INTEGER NOT NULL DEFAULT 0")
+                ensureColumnExists(db, "bot_orders", "realizedPnl", "REAL NOT NULL DEFAULT 0.0")
+                ensureBotPositionsTableExists(db)
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensurePayoutsTableExists(db)
+                ensureOrdersTableExists(db)
+                ensureExpensesTableExists(db)
+                ensureTradingTablesExist(db)
+                ensureColumnExists(db, "bot_configs", "strategyPreset", "TEXT NOT NULL DEFAULT 'BALANCED'")
+                ensureColumnExists(db, "bot_configs", "stopLossPercent", "REAL NOT NULL DEFAULT 2.5")
+                ensureColumnExists(db, "bot_configs", "takeProfitPercent", "REAL NOT NULL DEFAULT 5.0")
+                ensureColumnExists(db, "bot_positions", "stopLossPrice", "REAL")
+                ensureColumnExists(db, "bot_positions", "takeProfitPrice", "REAL")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensurePayoutsTableExists(db)
+                ensureOrdersTableExists(db)
+                ensureExpensesTableExists(db)
+                ensureTradingTablesExist(db)
+                ensureColumnExists(db, "expenses", "receiptImagePath", "TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
+
+        private fun ensureBotPositionsTableExists(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `bot_positions` (
+                    `id` TEXT NOT NULL,
+                    `mode` TEXT NOT NULL,
+                    `symbol` TEXT NOT NULL,
+                    `side` TEXT NOT NULL,
+                    `qty` REAL NOT NULL,
+                    `entryPrice` REAL NOT NULL,
+                    `notionalAmount` REAL NOT NULL,
+                    `quoteCurrency` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `exitPrice` REAL,
+                    `realizedPnl` REAL NOT NULL,
+                    `openedAt` INTEGER NOT NULL,
+                    `closedAt` INTEGER,
+                    `stopLossPrice` REAL,
+                    `takeProfitPrice` REAL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+        }
 
         private fun ensureTradingTablesExist(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -133,6 +204,15 @@ abstract class AppDatabase : RoomDatabase() {
                     `activeMode` TEXT NOT NULL,
                     `targetCurrency` TEXT NOT NULL,
                     `kycStatus` TEXT NOT NULL,
+                    `signalAlertsEnabled` INTEGER NOT NULL DEFAULT 0,
+                    `kycLegalName` TEXT NOT NULL DEFAULT '',
+                    `kycCountryCode` TEXT NOT NULL DEFAULT 'NL',
+                    `kycDocType` TEXT NOT NULL DEFAULT 'Passport',
+                    `kycRefId` TEXT NOT NULL DEFAULT '',
+                    `kycSubmittedAt` INTEGER NOT NULL DEFAULT 0,
+                    `strategyPreset` TEXT NOT NULL DEFAULT 'BALANCED',
+                    `stopLossPercent` REAL NOT NULL DEFAULT 2.5,
+                    `takeProfitPercent` REAL NOT NULL DEFAULT 5.0,
                     `updatedAt` INTEGER NOT NULL,
                     PRIMARY KEY(`id`)
                 )
@@ -151,11 +231,13 @@ abstract class AppDatabase : RoomDatabase() {
                     `status` TEXT NOT NULL,
                     `signalConfidence` REAL NOT NULL,
                     `brokerOrderId` TEXT NOT NULL,
+                    `realizedPnl` REAL NOT NULL DEFAULT 0.0,
                     `createdAt` INTEGER NOT NULL,
                     PRIMARY KEY(`id`)
                 )
                 """.trimIndent()
             )
+            ensureBotPositionsTableExists(db)
         }
 
         private fun ensureExpensesTableExists(db: SupportSQLiteDatabase) {
@@ -173,6 +255,7 @@ abstract class AppDatabase : RoomDatabase() {
                     `currency` TEXT NOT NULL,
                     `expenseDate` INTEGER NOT NULL,
                     `receiptRef` TEXT NOT NULL,
+                    `receiptImagePath` TEXT NOT NULL DEFAULT '',
                     `notes` TEXT NOT NULL,
                     `createdAt` INTEGER NOT NULL,
                     PRIMARY KEY(`id`)

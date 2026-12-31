@@ -442,6 +442,10 @@ fun MainBillingApp(
     val tradingWallets by viewModel.tradingWallets.collectAsStateWithLifecycle()
     val botConfig by viewModel.botConfig.collectAsStateWithLifecycle()
     val botOrders by viewModel.botOrders.collectAsStateWithLifecycle()
+    val botPositions by viewModel.botPositions.collectAsStateWithLifecycle()
+    val neuralPnlSummary by viewModel.neuralPnlSummary.collectAsStateWithLifecycle()
+    val marketPrices by viewModel.marketPrices.collectAsStateWithLifecycle()
+    val isRefreshingMarketPrices by viewModel.isRefreshingMarketPrices.collectAsStateWithLifecycle()
     val neuralLiveReadiness by viewModel.neuralLiveReadiness.collectAsStateWithLifecycle()
     val isRunningBotCycle by viewModel.isRunningBotCycle.collectAsStateWithLifecycle()
     val botStatusMessage by viewModel.botStatusMessage.collectAsStateWithLifecycle()
@@ -646,10 +650,17 @@ fun MainBillingApp(
     }
 
     if (showNeuralBotStudio) {
+        LaunchedEffect(Unit) {
+            viewModel.refreshMarketPrices()
+        }
         NeuralTradingBankingScreen(
             config = botConfig,
             wallets = tradingWallets,
             orders = botOrders,
+            positions = botPositions,
+            pnlSummary = neuralPnlSummary,
+            marketPrices = marketPrices,
+            isRefreshingPrices = isRefreshingMarketPrices,
             liveReadiness = neuralLiveReadiness,
             isRunningCycle = isRunningBotCycle,
             statusMessage = botStatusMessage,
@@ -680,6 +691,24 @@ fun MainBillingApp(
                 )
             },
             onRunCycle = { viewModel.runNeuralSignalCycle() },
+            onClosePosition = { viewModel.closePaperPosition(it) },
+            onRefreshPrices = { viewModel.refreshMarketPrices() },
+            onConvertFx = { from, to, amt ->
+                viewModel.convertWalletFx(from, to, amt)
+                aegisManager.appendAuditBlock(
+                    userId = currentUserId,
+                    action = "WALLET_FX_CONVERSION",
+                    summary = "Requested FX swap $amt $from -> $to (${botConfig.activeMode})"
+                )
+            },
+            onSubmitKyc = { req ->
+                viewModel.submitKycOnboarding(req)
+                aegisManager.appendAuditBlock(
+                    userId = currentUserId,
+                    action = "KYC_SUBMITTED",
+                    summary = "Submitted KYC onboarding (${req.countryCode}, ${req.docType})"
+                )
+            },
             onFundWallet = { currency, amount -> viewModel.fundTradingWallet(currency, amount) },
             onSendWisePayout = { corridor, amount, recipientId ->
                 viewModel.sendGlobalWisePayout(corridor, amount, recipientId)
@@ -689,7 +718,9 @@ fun MainBillingApp(
                     summary = "Initiated ${corridor.currency} Wise payout of $amount (${botConfig.activeMode})"
                 )
             },
-            onResetPaperWallets = { viewModel.resetPaperWallets() }
+            onResetPaperWallets = { viewModel.resetPaperWallets() },
+            onApplyPreset = { viewModel.applyStrategyPreset(it) },
+            onCheckSlTp = { viewModel.checkStopLossTakeProfitTriggers() }
         )
         return
     }
@@ -1142,7 +1173,9 @@ fun MainBillingApp(
                         autoPayoutRules = autoPayoutRules,
                         isPayoutSyncing = isPayoutSyncing,
                         onRequestPayout = { amount, ownerId, ownerName, bank, iban, bic, speed, ref, notes ->
-                            val challengeOk = !aegisState.requireChallengeForSensitiveActions ||
+                            val needsStepUp = aegisState.requireChallengeForSensitiveActions ||
+                                com.example.data.security.TransactionRiskGuard.requiresStepUp(amount)
+                            val challengeOk = !needsStepUp ||
                                 aegisManager.verifySessionChallenge(currentUserId, "Authorize Payout €${String.format("%.2f", amount)}").verified
                             if (challengeOk) {
                                 viewModel.requestOwnerPayout(
@@ -1163,7 +1196,9 @@ fun MainBillingApp(
                                 )
                             } else {
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Aegis device key challenge failed; payout blocked.")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(com.oistars.billings.R.string.risk_stepup_blocked)
+                                    )
                                 }
                             }
                         },

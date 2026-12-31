@@ -74,10 +74,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oistars.billings.R
 import com.example.data.local.ClientEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.SubscriptionEntity
@@ -248,7 +250,7 @@ fun ClientDetailModal(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -294,10 +296,14 @@ fun ClientDetailModal(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = when {
-                                overdueCount > 0 -> "Action Required: $overdueCount invoice(s) overdue (${Formatters.formatCurrency(overdueAmount, client.currency)})"
-                                pendingCount > 0 -> "Active Account: $pendingCount open invoice(s) awaiting settlement"
-                                paidCount > 0 -> "Good Standing: All issued invoices settled"
-                                else -> "New Client: Ready for initial invoicing"
+                                overdueCount > 0 -> stringResource(
+                                    R.string.client_modal_health_overdue,
+                                    overdueCount,
+                                    Formatters.formatCurrency(overdueAmount, client.currency)
+                                )
+                                pendingCount > 0 -> stringResource(R.string.client_modal_health_pending, pendingCount)
+                                paidCount > 0 -> stringResource(R.string.client_modal_health_paid)
+                                else -> stringResource(R.string.client_modal_health_new)
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -311,7 +317,7 @@ fun ClientDetailModal(
                     }
 
                     Text(
-                        text = "Net ${client.paymentTermsDays}d",
+                        text = stringResource(R.string.client_modal_net_terms, client.paymentTermsDays),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -327,28 +333,32 @@ fun ClientDetailModal(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ClientKpiCard(
-                    title = "Total Invoiced",
+                    title = stringResource(R.string.client_modal_kpi_invoiced),
                     amount = totalBilled,
                     currency = client.currency,
-                    subtitle = "${clientInvoices.size} invoices",
+                    subtitle = stringResource(R.string.client_modal_kpi_invoiced_sub, clientInvoices.size),
                     modifier = Modifier.weight(1f)
                 )
 
                 ClientKpiCard(
-                    title = "Paid to Date",
+                    title = stringResource(R.string.client_modal_kpi_paid),
                     amount = totalPaid,
                     currency = client.currency,
                     amountColor = StatusPaid,
-                    subtitle = "$paidCount settled",
+                    subtitle = stringResource(R.string.client_modal_kpi_paid_sub, paidCount),
                     modifier = Modifier.weight(1f)
                 )
 
                 ClientKpiCard(
-                    title = "Balance Due",
+                    title = stringResource(R.string.client_modal_kpi_due),
                     amount = totalOutstanding,
                     currency = client.currency,
                     amountColor = if (totalOutstanding > 0) StatusPending else MaterialTheme.colorScheme.onSurface,
-                    subtitle = if (overdueCount > 0) "$overdueCount overdue" else "current",
+                    subtitle = if (overdueCount > 0) {
+                        stringResource(R.string.client_modal_kpi_due_overdue, overdueCount)
+                    } else {
+                        stringResource(R.string.client_modal_kpi_due_current)
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -366,7 +376,7 @@ fun ClientDetailModal(
                     onClick = { selectedTab = 0 },
                     text = {
                         Text(
-                            text = "Contact Info",
+                            text = stringResource(R.string.client_modal_tab_contact),
                             fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal,
                             fontSize = 13.sp
                         )
@@ -394,7 +404,7 @@ fun ClientDetailModal(
                             }
                         ) {
                             Text(
-                                text = "Billing History",
+                                text = stringResource(R.string.client_modal_tab_billing),
                                 fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 13.sp
                             )
@@ -423,7 +433,7 @@ fun ClientDetailModal(
                             }
                         ) {
                             Text(
-                                text = "Subscriptions",
+                                text = stringResource(R.string.client_modal_tab_subs),
                                 fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 13.sp
                             )
@@ -487,7 +497,7 @@ fun ClientDetailModal(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
 
                 Button(
@@ -510,7 +520,7 @@ fun ClientDetailModal(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Invoice", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.client_modal_new_invoice), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -595,7 +605,7 @@ private fun ClientContactInfoSection(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "PRIMARY BILLING CONTACT",
+                    text = stringResource(R.string.client_modal_primary_contact),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = OceanBlue,
@@ -624,12 +634,12 @@ private fun ClientContactInfoSection(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = client.contactPerson.ifBlank { "Primary Store Account Representative" },
+                            text = client.contactPerson.ifBlank { stringResource(R.string.client_modal_rep_fallback) },
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Commercial & Billing Contact",
+                            text = stringResource(R.string.client_modal_rep_role),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -658,9 +668,9 @@ private fun ClientContactInfoSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text("Email", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.client_modal_email), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = client.email.ifBlank { "No email registered" },
+                                text = client.email.ifBlank { stringResource(R.string.client_modal_no_email) },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -673,11 +683,11 @@ private fun ClientContactInfoSection(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Client Email", client.email))
-                                    Toast.makeText(context, "Copied ${client.email}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.client_modal_copied, client.email), Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy Email", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.client_modal_copy_email_cd), modifier = Modifier.size(16.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -688,12 +698,12 @@ private fun ClientContactInfoSection(
                                     try {
                                         context.startActivity(intent)
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "No email client found", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.client_modal_no_email_client), Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Email, contentDescription = "Send Email", tint = OceanBlue, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Email, contentDescription = stringResource(R.string.client_modal_send_email_cd), tint = OceanBlue, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -719,9 +729,9 @@ private fun ClientContactInfoSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text("Phone", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.client_modal_phone), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = client.phone.ifBlank { "No phone registered" },
+                                text = client.phone.ifBlank { stringResource(R.string.client_modal_no_phone) },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -734,11 +744,11 @@ private fun ClientContactInfoSection(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Client Phone", client.phone))
-                                    Toast.makeText(context, "Copied ${client.phone}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.client_modal_copied, client.phone), Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy Phone", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.client_modal_copy_phone_cd), modifier = Modifier.size(16.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -748,12 +758,12 @@ private fun ClientContactInfoSection(
                                     try {
                                         context.startActivity(intent)
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "Unable to dial phone", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.client_modal_cannot_dial), Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Phone, contentDescription = "Call", tint = OceanBlue, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Phone, contentDescription = stringResource(R.string.client_modal_call_cd), tint = OceanBlue, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -770,7 +780,7 @@ private fun ClientContactInfoSection(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "BUSINESS CREDENTIALS & FISCAL DATA",
+                    text = stringResource(R.string.client_modal_biz_creds),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = OceanBlue,
@@ -785,9 +795,9 @@ private fun ClientContactInfoSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("VAT / Tax Identification", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.client_modal_vat_label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = client.taxNumber.ifBlank { "Not provided (Domestic / exempt)" },
+                            text = client.taxNumber.ifBlank { stringResource(R.string.client_modal_vat_empty) },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -798,11 +808,11 @@ private fun ClientContactInfoSection(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("VAT Number", client.taxNumber))
-                                Toast.makeText(context, "Copied VAT ID", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.client_modal_copied_vat), Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.size(30.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy VAT", modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.client_modal_copy_vat_cd), modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -826,7 +836,7 @@ private fun ClientContactInfoSection(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
-                        Text("Registered Business Address", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.client_modal_address_label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             text = if (client.address.isNotBlank()) "${client.address}, ${client.country}" else client.country.ifBlank { "Europe" },
                             fontSize = 13.sp,
@@ -845,15 +855,15 @@ private fun ClientContactInfoSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("Payment Terms", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Net ${client.paymentTermsDays} Days", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.client_modal_terms_label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.client_modal_terms_days, client.paymentTermsDays), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Column {
-                        Text("Invoicing Currency", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.client_modal_currency_label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(client.currency, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Column {
-                        Text("Client Since", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.client_modal_since_label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(Formatters.formatShortDate(client.createdAt), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -862,7 +872,7 @@ private fun ClientContactInfoSection(
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("ACCOUNT MEMO & NOTES", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.client_modal_notes_header), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = client.notes,
@@ -908,7 +918,7 @@ private fun ClientBillingHistorySection(
             FilterChip(
                 selected = currentFilter == "ALL",
                 onClick = { onFilterChange("ALL") },
-                label = { Text("All (${invoices.size})", fontSize = 11.sp) }
+                label = { Text(stringResource(R.string.client_modal_filter_all, invoices.size), fontSize = 11.sp) }
             )
 
             FilterChip(
@@ -916,7 +926,7 @@ private fun ClientBillingHistorySection(
                 onClick = { onFilterChange("PENDING") },
                 label = {
                     val count = invoices.count { it.invoiceStatus == InvoiceStatus.PENDING }
-                    Text("Pending ($count)", fontSize = 11.sp)
+                    Text(stringResource(R.string.client_modal_filter_pending, count), fontSize = 11.sp)
                 },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = StatusPendingBg,
@@ -929,7 +939,7 @@ private fun ClientBillingHistorySection(
                 onClick = { onFilterChange("OVERDUE") },
                 label = {
                     val count = invoices.count { it.invoiceStatus == InvoiceStatus.OVERDUE }
-                    Text("Overdue ($count)", fontSize = 11.sp)
+                    Text(stringResource(R.string.client_modal_filter_overdue, count), fontSize = 11.sp)
                 },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = StatusOverdueBg,
@@ -942,7 +952,7 @@ private fun ClientBillingHistorySection(
                 onClick = { onFilterChange("PAID") },
                 label = {
                     val count = invoices.count { it.invoiceStatus == InvoiceStatus.PAID }
-                    Text("Settled ($count)", fontSize = 11.sp)
+                    Text(stringResource(R.string.client_modal_filter_paid, count), fontSize = 11.sp)
                 },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = StatusPaidBg,
@@ -973,12 +983,16 @@ private fun ClientBillingHistorySection(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                     Text(
-                        text = if (invoices.isEmpty()) "No billing history for ${client.name}" else "No invoices matching '$currentFilter'",
+                        text = if (invoices.isEmpty()) {
+                            stringResource(R.string.client_modal_no_history, client.name)
+                        } else {
+                            stringResource(R.string.client_modal_no_match, currentFilter)
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
                     Text(
-                        text = "Create an invoice to bill this client for services, products, or subscriptions.",
+                        text = stringResource(R.string.client_modal_create_prompt),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -988,7 +1002,7 @@ private fun ClientBillingHistorySection(
                         colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Create Invoice", fontSize = 12.sp)
+                        Text(stringResource(R.string.client_modal_create_invoice), fontSize = 12.sp)
                     }
                 }
             }
@@ -1032,7 +1046,11 @@ private fun ClientBillingHistorySection(
                             if (!itemsSummary.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = if (invoice.items.size > 1) "$itemsSummary (+${invoice.items.size - 1} more items)" else itemsSummary,
+                                    text = if (invoice.items.size > 1) {
+                                        stringResource(R.string.client_modal_more_items, itemsSummary, invoice.items.size - 1)
+                                    } else {
+                                        itemsSummary
+                                    },
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1058,7 +1076,11 @@ private fun ClientBillingHistorySection(
                                     )
                                     if (invoice.balanceDue > 0 && invoice.invoiceStatus != InvoiceStatus.DRAFT) {
                                         Text(
-                                            text = "Due ${Formatters.formatShortDate(invoice.dueDate)} (${Formatters.formatCurrency(invoice.balanceDue, invoice.currency)} left)",
+                                            text = stringResource(
+                                                R.string.client_modal_due_left,
+                                                Formatters.formatShortDate(invoice.dueDate),
+                                                Formatters.formatCurrency(invoice.balanceDue, invoice.currency)
+                                            ),
                                             fontSize = 11.sp,
                                             color = if (invoice.invoiceStatus == InvoiceStatus.OVERDUE) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = if (invoice.invoiceStatus == InvoiceStatus.OVERDUE) FontWeight.Bold else FontWeight.Normal
@@ -1092,14 +1114,14 @@ private fun ClientBillingHistorySection(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Mark Paid", fontSize = 11.sp, color = StatusPaid)
+                                                Text(stringResource(R.string.client_modal_mark_paid), fontSize = 11.sp, color = StatusPaid)
                                             }
                                         }
                                     }
 
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                        contentDescription = "Details",
+                                        contentDescription = stringResource(R.string.client_modal_details_cd),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                                         modifier = Modifier.size(12.dp)
                                     )
@@ -1141,14 +1163,14 @@ private fun ClientSubscriptionsSection(
             ) {
                 Column {
                     Text(
-                        text = "RECURRING MRR",
+                        text = stringResource(R.string.client_modal_mrr_eyebrow),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = OceanBlue,
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        text = Formatters.formatCurrency(monthlyRetainerRevenue, client.currency) + " / month",
+                        text = stringResource(R.string.client_modal_per_month, Formatters.formatCurrency(monthlyRetainerRevenue, client.currency)),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1159,7 +1181,7 @@ private fun ClientSubscriptionsSection(
                     color = OceanBlue.copy(alpha = 0.12f)
                 ) {
                     Text(
-                        text = "$activeCount active retainer(s)",
+                        text = stringResource(R.string.client_modal_active_retainers, activeCount),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = OceanBlue,
@@ -1191,12 +1213,12 @@ private fun ClientSubscriptionsSection(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                     Text(
-                        text = "No subscriptions configured for ${client.name}",
+                        text = stringResource(R.string.client_modal_no_subs, client.name),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
                     Text(
-                        text = "Set up recurring retainers in the Retainers tab to automate monthly client billing.",
+                        text = stringResource(R.string.client_modal_no_subs_sub),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1224,7 +1246,7 @@ private fun ClientSubscriptionsSection(
                                         fontSize = 15.sp
                                     )
                                     Text(
-                                        text = "${sub.billingInterval.label} Retainer Plan",
+                                        text = stringResource(R.string.client_modal_retainer_plan, sub.billingInterval.label),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1261,7 +1283,7 @@ private fun ClientSubscriptionsSection(
                                         color = OceanBlue
                                     )
                                     Text(
-                                        text = "Next Renewal: ${Formatters.formatShortDate(sub.nextBillingDate)}",
+                                        text = stringResource(R.string.client_modal_next_renewal, Formatters.formatShortDate(sub.nextBillingDate)),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1280,7 +1302,7 @@ private fun ClientSubscriptionsSection(
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Bill Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(stringResource(R.string.client_modal_bill_now), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1289,7 +1311,7 @@ private fun ClientSubscriptionsSection(
                             if (sub.notes.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Terms: ${sub.notes}",
+                                    text = stringResource(R.string.client_modal_terms_prefix, sub.notes),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                 )

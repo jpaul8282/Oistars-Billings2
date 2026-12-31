@@ -1,8 +1,10 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.BotConfigEntity
 import com.example.data.local.BotOrderEntity
+import com.example.data.local.BotPositionEntity
 import com.example.data.local.ClientEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
@@ -26,6 +28,7 @@ class BillingRepository(private val database: AppDatabase) {
     private val walletDao = database.walletDao()
     private val botConfigDao = database.botConfigDao()
     private val botOrderDao = database.botOrderDao()
+    private val botPositionDao = database.botPositionDao()
 
     // --- Clients ---
     val allClients: Flow<List<ClientEntity>> = clientDao.getAllClients()
@@ -233,6 +236,7 @@ class BillingRepository(private val database: AppDatabase) {
     val allTradingWallets: Flow<List<WalletEntity>> = walletDao.getAllWallets()
     val botConfig: Flow<BotConfigEntity?> = botConfigDao.observeConfig()
     val allBotOrders: Flow<List<BotOrderEntity>> = botOrderDao.getAllOrders()
+    val allBotPositions: Flow<List<BotPositionEntity>> = botPositionDao.getAllPositions()
 
     suspend fun ensureDefaultTradingState() {
         val now = System.currentTimeMillis()
@@ -313,6 +317,39 @@ class BillingRepository(private val database: AppDatabase) {
             WalletEntity(WalletEntity.key("PAPER", "USDC"), "PAPER", "USDC", 2_500.0, 0.0, now)
         ).forEach { walletDao.upsertWallet(it) }
         botOrderDao.clearOrdersForMode("PAPER")
+        botPositionDao.clearPositionsForMode("PAPER")
+    }
+
+    suspend fun convertWalletFxAtomic(
+        mode: String,
+        fromCurrency: String,
+        toCurrency: String,
+        fromAmount: Double,
+        toAmount: Double
+    ): Boolean {
+        if (fromAmount <= 0.0 || toAmount <= 0.0) return false
+        if (fromAmount.isNaN() || toAmount.isNaN() || fromAmount.isInfinite() || toAmount.isInfinite()) return false
+        val normMode = mode.trim().uppercase()
+        val normFrom = fromCurrency.trim().uppercase()
+        val normTo = toCurrency.trim().uppercase()
+        if (normFrom == normTo) return false
+        val fromId = WalletEntity.key(normMode, normFrom)
+        val toId = WalletEntity.key(normMode, normTo)
+        val now = System.currentTimeMillis()
+
+        return database.withTransaction {
+            val debited = walletDao.debitAvailableAtomic(fromId, fromAmount, now)
+            if (debited <= 0) return@withTransaction false
+            val target = walletDao.getWalletById(toId)
+            if (target == null) {
+                walletDao.upsertWallet(
+                    WalletEntity(toId, normMode, normTo, toAmount, 0.0, now)
+                )
+            } else {
+                walletDao.creditAvailable(toId, toAmount, now)
+            }
+            true
+        }
     }
 
     suspend fun getBotConfigOnce(): BotConfigEntity =
@@ -324,6 +361,49 @@ class BillingRepository(private val database: AppDatabase) {
 
     suspend fun saveBotOrder(order: BotOrderEntity) {
         botOrderDao.insertOrder(order)
+    }
+
+    suspend fun saveBotPosition(position: BotPositionEntity) {
+        botPositionDao.insertPosition(position)
+    }
+
+    suspend fun getAllBotPositionsOnce(): List<BotPositionEntity> =
+        botPositionDao.getAllPositionsOnce()
+
+    suspend fun closePaperPositionAtomic(
+        position: BotPositionEntity,
+        exitPrice: Double,
+        realizedPnl: Double,
+        settlementOrder: BotOrderEntity
+    ): Boolean {
+        if (!position.status.equals("OPEN", ignoreCase = true)) return false
+        val now = System.currentTimeMillis()
+        val proceeds = (position.notionalAmount + realizedPnl).coerceAtLeast(0.0)
+        val walletId = WalletEntity.key(position.mode, position.quoteCurrency)
+        return database.withTransaction {
+            val current = botPositionDao.getPositionById(position.id) ?: return@withTransaction false
+            if (!current.status.equals("OPEN", ignoreCase = true)) return@withTransaction false
+            botPositionDao.updatePosition(
+                current.copy(
+                    status = "CLOSED",
+                    exitPrice = exitPrice,
+                    realizedPnl = realizedPnl,
+                    closedAt = now
+                )
+            )
+            botOrderDao.insertOrder(settlementOrder.copy(realizedPnl = realizedPnl))
+            if (proceeds > 0.0) {
+                val target = walletDao.getWalletById(walletId)
+                if (target == null) {
+                    walletDao.upsertWallet(
+                        WalletEntity(walletId, position.mode, position.quoteCurrency, proceeds, 0.0, now)
+                    )
+                } else {
+                    walletDao.creditAvailable(walletId, proceeds, now)
+                }
+            }
+            true
+        }
     }
 
     private fun encryptPayoutFields(payout: PayoutEntity): PayoutEntity =

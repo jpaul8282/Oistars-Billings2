@@ -214,20 +214,24 @@ fun ClientsScreen(
                         ) {
                             Icon(
                                 imageVector = if (isCloudSyncing) Icons.Default.CloudSync else Icons.Default.CloudDone,
-                                contentDescription = "Cloud Sync Status",
+                                contentDescription = stringResource(R.string.clients_cloud_status_cd),
                                 tint = paidFg,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "${clients.size} clients • ${Formatters.formatCurrency(invoices.sumOf { it.balanceDue })} open",
+                                    text = stringResource(
+                                        R.string.clients_cloud_summary,
+                                        clients.size,
+                                        Formatters.formatCurrency(invoices.sumOf { it.balanceDue })
+                                    ),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = cloudSyncStatusMessage ?: "Unified ledger synced with Cloud Firestore",
+                                    text = cloudSyncStatusMessage ?: stringResource(R.string.clients_cloud_synced_default),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -242,7 +246,7 @@ fun ClientsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Sync clients with Firestore",
+                                contentDescription = stringResource(R.string.clients_sync_cd),
                                 tint = OceanBlue,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -282,7 +286,7 @@ fun ClientsScreen(
                     FilterChip(
                         selected = selectedStatusFilter == "ALL",
                         onClick = { selectedStatusFilter = "ALL" },
-                        label = { Text("All (${clients.size})", fontSize = 12.sp) }
+                        label = { Text(stringResource(R.string.clients_filter_all, clients.size), fontSize = 12.sp) }
                     )
 
                     FilterChip(
@@ -292,7 +296,7 @@ fun ClientsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusOverdue))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Overdue ($overdueClientsCount)", fontSize = 12.sp)
+                                Text(stringResource(R.string.clients_filter_overdue, overdueClientsCount), fontSize = 12.sp)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -308,7 +312,7 @@ fun ClientsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(pendingFg))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pending ($pendingClientsCount)", fontSize = 12.sp)
+                                Text(stringResource(R.string.clients_filter_pending, pendingClientsCount), fontSize = 12.sp)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -324,7 +328,7 @@ fun ClientsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(paidFg))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Settled ($settledClientsCount)", fontSize = 12.sp)
+                                Text(stringResource(R.string.clients_filter_settled, settledClientsCount), fontSize = 12.sp)
                             }
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -354,7 +358,7 @@ fun ClientsScreen(
                         ) {
                             Icon(
                                 Icons.Default.TableChart,
-                                contentDescription = "Table View",
+                                contentDescription = stringResource(R.string.clients_view_table_cd),
                                 tint = if (viewMode == ClientViewMode.TABLE) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -372,7 +376,7 @@ fun ClientsScreen(
                         ) {
                             Icon(
                                 Icons.Default.ViewAgenda,
-                                contentDescription = "Cards View",
+                                contentDescription = stringResource(R.string.clients_view_cards_cd),
                                 tint = if (viewMode == ClientViewMode.CARDS) OceanBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -417,18 +421,18 @@ fun ClientsScreen(
                             )
                             Text(
                                 text = if (searchQuery.isNotBlank() || selectedStatusFilter != "ALL")
-                                    "No client stores match \"$searchQuery\""
-                                else "No client stores registered",
+                                    stringResource(R.string.clients_empty_search, searchQuery)
+                                else stringResource(R.string.clients_empty_none),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (searchQuery.isNotBlank()) {
                                 TextButton(onClick = { searchQuery = "" }) {
-                                    Text("Clear Search")
+                                    Text(stringResource(R.string.clients_clear_search))
                                 }
                             } else {
                                 TextButton(onClick = { showAddDialog = true }) {
-                                    Text("+ Add Client Store")
+                                    Text(stringResource(R.string.clients_add_store_prompt))
                                 }
                             }
                         }
@@ -470,9 +474,9 @@ fun ClientsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Store")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.clients_add_store))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Add Store", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.clients_add_store), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -566,13 +570,13 @@ fun ClientInvoiceStatusBadges(
             ) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Paid",
+                    contentDescription = stringResource(R.string.clients_badge_paid_cd),
                     tint = if (paidCount > 0) paidFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (compact) "$paidCount" else "$paidCount Paid",
+                    text = if (compact) "$paidCount" else stringResource(R.string.clients_badge_paid_count, paidCount),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (paidCount > 0) paidFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -591,13 +595,13 @@ fun ClientInvoiceStatusBadges(
             ) {
                 Icon(
                     imageVector = Icons.Default.HourglassEmpty,
-                    contentDescription = "Pending",
+                    contentDescription = stringResource(R.string.clients_badge_pending_cd),
                     tint = if (pendingCount > 0) pendingFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (compact) "$pendingCount" else "$pendingCount Pending",
+                    text = if (compact) "$pendingCount" else stringResource(R.string.clients_badge_pending_count, pendingCount),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (pendingCount > 0) pendingFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -616,13 +620,13 @@ fun ClientInvoiceStatusBadges(
             ) {
                 Icon(
                     imageVector = Icons.Default.Warning,
-                    contentDescription = "Overdue",
+                    contentDescription = stringResource(R.string.clients_badge_overdue_cd),
                     tint = if (overdueCount > 0) overdueFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (compact) "$overdueCount" else "$overdueCount Overdue",
+                    text = if (compact) "$overdueCount" else stringResource(R.string.clients_badge_overdue_count, overdueCount),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (overdueCount > 0) overdueFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -645,22 +649,22 @@ fun ClientHealthPill(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (label, bgColor, textColor) = when {
         overdueCount > 0 -> Triple(
-            "OVERDUE ($overdueCount)",
+            stringResource(R.string.clients_pill_overdue, overdueCount),
             if (isDark) StatusOverdueDark.copy(alpha = 0.20f) else StatusOverdueBg,
             if (isDark) StatusOverdueDark else StatusOverdue
         )
         pendingCount > 0 -> Triple(
-            "PENDING ($pendingCount)",
+            stringResource(R.string.clients_pill_pending, pendingCount),
             if (isDark) StatusPendingDark.copy(alpha = 0.20f) else StatusPendingBg,
             if (isDark) StatusPendingDark else StatusPending
         )
         paidCount > 0 -> Triple(
-            "ALL SETTLED",
+            stringResource(R.string.clients_pill_settled),
             if (isDark) StatusPaidDark.copy(alpha = 0.20f) else StatusPaidBg,
             if (isDark) StatusPaidDark else StatusPaid
         )
         else -> Triple(
-            "NEW STORE",
+            stringResource(R.string.clients_pill_new),
             if (isDark) StatusDraftDark.copy(alpha = 0.18f) else StatusDraftBg,
             if (isDark) StatusDraftDark else StatusDraft
         )
@@ -720,7 +724,7 @@ fun ClientTableComponent(
                         onValueChange = onSearchQueryChange,
                         placeholder = {
                             Text(
-                                text = "Filter by name or company ID (e.g. CLI-, NL)...",
+                                text = stringResource(R.string.clients_table_search_placeholder),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
@@ -728,7 +732,7 @@ fun ClientTableComponent(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Search,
-                                contentDescription = "Search",
+                                contentDescription = stringResource(R.string.clients_search_placeholder),
                                 tint = OceanBlue,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -738,7 +742,7 @@ fun ClientTableComponent(
                                 IconButton(onClick = { onSearchQueryChange("") }) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear search",
+                                        contentDescription = stringResource(R.string.clients_clear_search),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -761,9 +765,9 @@ fun ClientTableComponent(
                     ) {
                         Text(
                             text = if (searchQuery.isBlank())
-                                "Showing all $totalClientsCount client stores"
+                                stringResource(R.string.clients_table_showing_all, totalClientsCount)
                             else
-                                "Found ${clients.size} of $totalClientsCount stores matching \"$searchQuery\"",
+                                stringResource(R.string.clients_table_found_count, clients.size, totalClientsCount, searchQuery),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -774,7 +778,7 @@ fun ClientTableComponent(
                                 onClick = { onSearchQueryChange("") },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
-                                Text("Clear Filter", fontSize = 11.sp, color = OceanBlue)
+                                Text(stringResource(R.string.clients_clear_filter), fontSize = 11.sp, color = OceanBlue)
                             }
                         }
                     }
@@ -796,21 +800,21 @@ fun ClientTableComponent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "STORE / COMPANY ID",
+                        text = stringResource(R.string.clients_col_store),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1.4f)
                     )
                     Text(
-                        text = "STATUS BADGES",
+                        text = stringResource(R.string.clients_col_status),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1.4f)
                     )
                     Text(
-                        text = "BALANCE DUE",
+                        text = stringResource(R.string.clients_col_balance),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -834,19 +838,19 @@ fun ClientTableComponent(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "No clients match \"$searchQuery\"",
+                            text = stringResource(R.string.clients_table_empty_title, searchQuery),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Search checks client names and company IDs (e.g. CLI-1001)",
+                            text = stringResource(R.string.clients_table_empty_hint),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         OutlinedButton(onClick = { onSearchQueryChange("") }) {
-                            Text("Reset Search")
+                            Text(stringResource(R.string.clients_reset_search))
                         }
                     }
                 }
@@ -919,7 +923,7 @@ fun ClientTableComponent(
                                 Text(
                                     text = if (stats.totalOutstanding > 0)
                                         Formatters.formatCurrency(stats.totalOutstanding, client.currency)
-                                    else "Settled",
+                                    else stringResource(R.string.clients_settled),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (stats.overdueCount > 0) StatusOverdue
@@ -927,7 +931,7 @@ fun ClientTableComponent(
                                     else StatusPaid
                                 )
                                 Text(
-                                    text = "Billed: ${Formatters.formatCurrency(stats.totalBilled, client.currency)}",
+                                    text = stringResource(R.string.clients_billed_prefix, Formatters.formatCurrency(stats.totalBilled, client.currency)),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1027,7 +1031,7 @@ fun ClientItemCard(
                     IconButton(onClick = onEdit) {
                         Icon(
                             Icons.Default.Edit,
-                            contentDescription = "Edit Client",
+                            contentDescription = stringResource(R.string.clients_edit_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1051,7 +1055,7 @@ fun ClientItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Invoices:",
+                        text = stringResource(R.string.clients_invoices_label),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1076,20 +1080,20 @@ fun ClientItemCard(
             ) {
                 Column {
                     Text(
-                        text = "Total Billed: ${Formatters.formatCurrency(stats.totalBilled, client.currency)}",
+                        text = stringResource(R.string.clients_total_billed, Formatters.formatCurrency(stats.totalBilled, client.currency)),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (stats.totalOutstanding > 0) {
                         Text(
-                            text = "Outstanding: ${Formatters.formatCurrency(stats.totalOutstanding, client.currency)}",
+                            text = stringResource(R.string.clients_outstanding, Formatters.formatCurrency(stats.totalOutstanding, client.currency)),
                             fontSize = 11.sp,
                             color = if (stats.overdueCount > 0) StatusOverdue else StatusPending,
                             fontWeight = FontWeight.Bold
                         )
                     } else {
                         Text(
-                            text = "${stats.invoicesCount} invoices settled in full",
+                            text = stringResource(R.string.clients_settled_full_count, stats.invoicesCount),
                             fontSize = 11.sp,
                             color = StatusPaid
                         )
@@ -1102,7 +1106,7 @@ fun ClientItemCard(
                 ) {
                     Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("New Invoice", fontSize = 12.sp)
+                    Text(stringResource(R.string.action_new_invoice), fontSize = 12.sp)
                 }
             }
         }
@@ -1142,7 +1146,7 @@ fun ClientFormDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (client == null) "Add Client Store" else "Edit Client Store",
+                text = if (client == null) stringResource(R.string.clients_dialog_add_title) else stringResource(R.string.clients_dialog_edit_title),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -1156,7 +1160,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Store / Brand Name *") },
+                    label = { Text(stringResource(R.string.clients_field_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1164,7 +1168,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = contact,
                     onValueChange = { contact = it },
-                    label = { Text("Contact Person") },
+                    label = { Text(stringResource(R.string.clients_field_contact)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1172,7 +1176,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Billing Email") },
+                    label = { Text(stringResource(R.string.clients_field_email)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1181,7 +1185,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("Phone Number") },
+                    label = { Text(stringResource(R.string.clients_field_phone)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1190,7 +1194,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = taxNumber,
                     onValueChange = { taxNumber = it },
-                    label = { Text("VAT / Tax ID (e.g. NL892019482B01)") },
+                    label = { Text(stringResource(R.string.clients_field_vat)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1198,7 +1202,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("Business Address") },
+                    label = { Text(stringResource(R.string.clients_field_address)) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1207,14 +1211,14 @@ fun ClientFormDialog(
                     OutlinedTextField(
                         value = country,
                         onValueChange = { country = it },
-                        label = { Text("Country") },
+                        label = { Text(stringResource(R.string.clients_field_country)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = termsDaysText,
                         onValueChange = { termsDaysText = it },
-                        label = { Text("Net Days") },
+                        label = { Text(stringResource(R.string.clients_field_net_days)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(0.8f)
@@ -1224,7 +1228,7 @@ fun ClientFormDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Account Notes") },
+                    label = { Text(stringResource(R.string.clients_field_notes)) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1251,12 +1255,12 @@ fun ClientFormDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OceanBlue)
             ) {
-                Text("Save Client")
+                Text(stringResource(R.string.clients_save_button))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1290,7 +1294,7 @@ fun ClientDetailDialog(
                         paidCount = stats.paidCount
                     )
                 }
-                Text(text = "Client ID: ${client.id}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text = stringResource(R.string.clients_detail_id, client.id), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         text = {
@@ -1314,7 +1318,7 @@ fun ClientDetailDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ledger Status:",
+                            text = stringResource(R.string.clients_detail_ledger_status),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1328,33 +1332,33 @@ fun ClientDetailDialog(
                 }
 
                 if (client.contactPerson.isNotBlank()) {
-                    Text("Contact: ${client.contactPerson}", fontSize = 13.sp)
+                    Text(stringResource(R.string.clients_detail_contact, client.contactPerson), fontSize = 13.sp)
                 }
                 if (client.email.isNotBlank()) {
-                    Text("Email: ${client.email}", fontSize = 13.sp)
+                    Text(stringResource(R.string.clients_detail_email, client.email), fontSize = 13.sp)
                 }
                 if (client.phone.isNotBlank()) {
-                    Text("Phone: ${client.phone}", fontSize = 13.sp)
+                    Text(stringResource(R.string.clients_detail_phone, client.phone), fontSize = 13.sp)
                 }
                 if (client.taxNumber.isNotBlank()) {
-                    Text("VAT ID: ${client.taxNumber}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.clients_detail_vat, client.taxNumber), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 if (client.address.isNotBlank()) {
-                    Text("Address: ${client.address}, ${client.country}", fontSize = 13.sp)
+                    Text(stringResource(R.string.clients_detail_address, client.address, client.country), fontSize = 13.sp)
                 }
-                Text("Payment Terms: Net ${client.paymentTermsDays} Days", fontSize = 13.sp)
+                Text(stringResource(R.string.clients_detail_terms, client.paymentTermsDays), fontSize = 13.sp)
 
                 if (client.notes.isNotBlank()) {
-                    Text("Notes: ${client.notes}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.clients_detail_notes, client.notes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                Text("Invoice History (${invoices.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(stringResource(R.string.clients_detail_history, invoices.size), fontWeight = FontWeight.Bold, fontSize = 14.sp)
 
                 if (invoices.isEmpty()) {
                     Text(
-                        text = "No invoices issued for this client yet.",
+                        text = stringResource(R.string.clients_detail_no_invoices),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1399,7 +1403,7 @@ fun ClientDetailDialog(
                 onClick = onCreateInvoice,
                 colors = ButtonDefaults.buttonColors(containerColor = OceanBlue)
             ) {
-                Text("New Invoice")
+                Text(stringResource(R.string.action_new_invoice))
             }
         },
         dismissButton = {
@@ -1408,13 +1412,13 @@ fun ClientDetailDialog(
                     onClick = { showDeleteConfirm = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = StatusOverdue)
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.action_delete))
                 }
                 TextButton(onClick = onEdit) {
-                    Text("Edit")
+                    Text(stringResource(R.string.clients_action_edit))
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Close")
+                    Text(stringResource(R.string.action_close))
                 }
             }
         }
@@ -1423,8 +1427,8 @@ fun ClientDetailDialog(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Store") },
-            text = { Text("Are you sure you want to delete ${client.name}? Past invoices will remain in the database.") },
+            title = { Text(stringResource(R.string.clients_delete_title)) },
+            text = { Text(stringResource(R.string.clients_delete_confirm, client.name)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1433,12 +1437,12 @@ fun ClientDetailDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue)
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(stringResource(R.string.action_delete), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

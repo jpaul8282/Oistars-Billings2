@@ -59,8 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -77,6 +79,7 @@ import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.oistars.billings.R
 import kotlinx.coroutines.launch
 
 /**
@@ -92,6 +95,7 @@ fun AddFirestoreClientForm(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -118,20 +122,20 @@ fun AddFirestoreClientForm(
         val trimmedEmail = clientEmail.trim()
 
         if (trimmedName.isBlank()) {
-            nameError = "Client name is required"
+            nameError = context.getString(R.string.firestore_client_name_req)
             isValid = false
         } else if (trimmedName.length < 2) {
-            nameError = "Name must be at least 2 characters"
+            nameError = context.getString(R.string.firestore_client_name_short)
             isValid = false
         } else {
             nameError = null
         }
 
         if (trimmedEmail.isBlank()) {
-            emailError = "Client contact email is required"
+            emailError = context.getString(R.string.firestore_client_email_req)
             isValid = false
         } else if (!Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
-            emailError = "Please enter a valid email address (e.g. name@company.com)"
+            emailError = context.getString(R.string.firestore_client_email_invalid)
             isValid = false
         } else {
             emailError = null
@@ -175,7 +179,7 @@ fun AddFirestoreClientForm(
             val result = firestoreSyncManager.saveClientToFirestore(userId, clientToSave)
             isSubmitting = false
             result.onSuccess {
-                successMessage = "Client '$trimmedName' successfully saved to Firestore!"
+                successMessage = context.getString(R.string.firestore_client_saved, trimmedName)
                 onClientSaved(clientToSave)
                 // Clear fields if staying on screen
                 clientName = ""
@@ -185,7 +189,7 @@ fun AddFirestoreClientForm(
                 address = ""
                 notes = ""
             }.onFailure { ex ->
-                serverError = ex.localizedMessage ?: "Failed to save client to Firestore. Please try again."
+                serverError = ex.localizedMessage ?: context.getString(R.string.firestore_client_save_fail)
             }
         }
     }
@@ -230,13 +234,13 @@ fun AddFirestoreClientForm(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "New Firestore Client",
+                            text = stringResource(R.string.firestore_client_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Saves to 'clients' collection in Firestore",
+                            text = stringResource(R.string.firestore_client_subtitle),
                             fontSize = 11.sp,
                             color = OceanBlue,
                             fontWeight = FontWeight.Medium
@@ -251,7 +255,7 @@ fun AddFirestoreClientForm(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Form",
+                            contentDescription = stringResource(R.string.firestore_client_close_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -337,12 +341,12 @@ fun AddFirestoreClientForm(
                     clientName = it
                     if (nameError != null) nameError = null
                 },
-                label = { Text("Client Name *") },
-                placeholder = { Text("e.g. Acme Corporation or Superstore Amsterdam") },
+                label = { Text(stringResource(R.string.firestore_client_name_label)) },
+                placeholder = { Text(stringResource(R.string.firestore_client_name_hint)) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Business,
-                        contentDescription = "Client Name Icon",
+                        contentDescription = stringResource(R.string.firestore_client_name_label),
                         tint = if (nameError != null) MaterialTheme.colorScheme.error else OceanBlue
                     )
                 },
@@ -351,7 +355,7 @@ fun AddFirestoreClientForm(
                     if (nameError != null) {
                         Text(text = nameError!!, color = MaterialTheme.colorScheme.error)
                     } else {
-                        Text("Company, organization, or brand name")
+                        Text(stringResource(R.string.firestore_client_name_support))
                     }
                 },
                 singleLine = true,
@@ -381,12 +385,12 @@ fun AddFirestoreClientForm(
                     clientEmail = it
                     if (emailError != null) emailError = null
                 },
-                label = { Text("Contact Email *") },
-                placeholder = { Text("e.g. billing@acme.com") },
+                label = { Text(stringResource(R.string.firestore_client_email_label)) },
+                placeholder = { Text(stringResource(R.string.firestore_client_email_hint)) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Email,
-                        contentDescription = "Contact Email Icon",
+                        contentDescription = stringResource(R.string.firestore_client_email_label),
                         tint = if (emailError != null) MaterialTheme.colorScheme.error else OceanBlue
                     )
                 },
@@ -395,7 +399,7 @@ fun AddFirestoreClientForm(
                     if (emailError != null) {
                         Text(text = emailError!!, color = MaterialTheme.colorScheme.error)
                     } else {
-                        Text("Used for electronic billing & Firestore notifications")
+                        Text(stringResource(R.string.firestore_client_email_support))
                     }
                 },
                 singleLine = true,
@@ -429,7 +433,7 @@ fun AddFirestoreClientForm(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (showOptionalFields) "Additional Client Info" else "Need to add address or contact person?",
+                    text = if (showOptionalFields) stringResource(R.string.firestore_client_optional_shown) else stringResource(R.string.firestore_client_optional_hidden),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -439,7 +443,7 @@ fun AddFirestoreClientForm(
                     contentPadding = ButtonDefaults.ContentPadding
                 ) {
                     Text(
-                        text = if (showOptionalFields) "Hide Details" else "+ More Details",
+                        text = if (showOptionalFields) stringResource(R.string.firestore_client_hide_details) else stringResource(R.string.firestore_client_more_details),
                         fontSize = 12.sp
                     )
                 }
@@ -451,8 +455,8 @@ fun AddFirestoreClientForm(
                     OutlinedTextField(
                         value = contactPerson,
                         onValueChange = { contactPerson = it },
-                        label = { Text("Contact Person") },
-                        placeholder = { Text("e.g. Sarah Jenkins") },
+                        label = { Text(stringResource(R.string.firestore_client_contact_label)) },
+                        placeholder = { Text(stringResource(R.string.firestore_client_contact_hint)) },
                         leadingIcon = {
                             Icon(Icons.Default.Person, contentDescription = null, tint = OceanBlue)
                         },
@@ -473,8 +477,8 @@ fun AddFirestoreClientForm(
                     OutlinedTextField(
                         value = phoneNumber,
                         onValueChange = { phoneNumber = it },
-                        label = { Text("Phone Number") },
-                        placeholder = { Text("e.g. +31 20 123 4567") },
+                        label = { Text(stringResource(R.string.firestore_client_phone_label)) },
+                        placeholder = { Text(stringResource(R.string.firestore_client_phone_hint)) },
                         leadingIcon = {
                             Icon(Icons.Default.Phone, contentDescription = null, tint = OceanBlue)
                         },
@@ -495,8 +499,8 @@ fun AddFirestoreClientForm(
                     OutlinedTextField(
                         value = address,
                         onValueChange = { address = it },
-                        label = { Text("Business Address") },
-                        placeholder = { Text("e.g. Keizersgracht 421, 1016 EK Amsterdam") },
+                        label = { Text(stringResource(R.string.firestore_client_address_label)) },
+                        placeholder = { Text(stringResource(R.string.firestore_client_address_hint)) },
                         leadingIcon = {
                             Icon(Icons.Default.LocationOn, contentDescription = null, tint = OceanBlue)
                         },
@@ -517,7 +521,7 @@ fun AddFirestoreClientForm(
                     OutlinedTextField(
                         value = country,
                         onValueChange = { country = it },
-                        label = { Text("Country") },
+                        label = { Text(stringResource(R.string.firestore_client_country_label)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -531,8 +535,8 @@ fun AddFirestoreClientForm(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Account Notes") },
-                        placeholder = { Text("Optional notes or billing instructions") },
+                        label = { Text(stringResource(R.string.firestore_client_notes_label)) },
+                        placeholder = { Text(stringResource(R.string.firestore_client_notes_hint)) },
                         leadingIcon = {
                             Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = null, tint = OceanBlue)
                         },
@@ -563,7 +567,7 @@ fun AddFirestoreClientForm(
                             .testTag("btn_cancel_firestore_client"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                 }
 
@@ -590,16 +594,16 @@ fun AddFirestoreClientForm(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Saving to Firestore...")
+                        Text(stringResource(R.string.firestore_client_saving))
                     } else {
                         Icon(
                             imageVector = Icons.Default.Save,
-                            contentDescription = "Save Client",
+                            contentDescription = stringResource(R.string.firestore_client_save_btn),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Save to Firestore",
+                            text = stringResource(R.string.firestore_client_save_btn),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )

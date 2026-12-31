@@ -223,7 +223,7 @@ fun AccountSettingsScreen(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "Admin • Billing Owner",
+                                text = stringResource(R.string.settings_owner_role),
                                 color = StatusPaid,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -238,7 +238,7 @@ fun AccountSettingsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Edit Billing Owner Details",
+                    text = stringResource(R.string.settings_edit_owner),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -251,7 +251,7 @@ fun AccountSettingsScreen(
                         billingOwnerName = it
                         onUpdateUserName?.invoke(it)
                     },
-                    label = { Text("Billing Owner Full Name") },
+                    label = { Text(stringResource(R.string.settings_owner_name_label)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -266,7 +266,7 @@ fun AccountSettingsScreen(
                         billingOwnerEmail = it
                         onUpdateUserEmail?.invoke(it)
                     },
-                    label = { Text("Billing Owner Email") },
+                    label = { Text(stringResource(R.string.settings_owner_email_label)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -287,7 +287,7 @@ fun AccountSettingsScreen(
                             onUpdateUserEmail?.invoke(BusinessProfile.DEFAULT_OWNER_EMAIL)
                         }
                     ) {
-                        Text("Reset to '${BusinessProfile.DEFAULT_OWNER_NAME}'", fontSize = 12.sp, color = OceanBlue)
+                        Text(stringResource(R.string.settings_reset_owner, BusinessProfile.DEFAULT_OWNER_NAME), fontSize = 12.sp, color = OceanBlue)
                     }
                 }
             }
@@ -324,7 +324,7 @@ fun AccountSettingsScreen(
                 OutlinedTextField(
                     value = legalName,
                     onValueChange = { legalName = it },
-                    label = { Text("Legal Entity Name") },
+                    label = { Text(stringResource(R.string.settings_legal_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -333,14 +333,14 @@ fun AccountSettingsScreen(
                     OutlinedTextField(
                         value = vatNumber,
                         onValueChange = { vatNumber = it },
-                        label = { Text("VAT / Tax ID") },
+                        label = { Text(stringResource(R.string.settings_vat_id)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = kvkNumber,
                         onValueChange = { kvkNumber = it },
-                        label = { Text("KVK / Registry") },
+                        label = { Text(stringResource(R.string.settings_kvk)) },
                         singleLine = true,
                         modifier = Modifier.weight(0.9f)
                     )
@@ -349,7 +349,7 @@ fun AccountSettingsScreen(
                 OutlinedTextField(
                     value = businessAddress,
                     onValueChange = { businessAddress = it },
-                    label = { Text("Registered Address") },
+                    label = { Text(stringResource(R.string.settings_address)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -364,7 +364,7 @@ fun AccountSettingsScreen(
                             value = selectedCurrency,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Currency") },
+                            label = { Text(stringResource(R.string.settings_currency)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
                             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         )
@@ -387,7 +387,7 @@ fun AccountSettingsScreen(
                     OutlinedTextField(
                         value = defaultTermsDays,
                         onValueChange = { defaultTermsDays = it },
-                        label = { Text("Default Terms (Days)") },
+                        label = { Text(stringResource(R.string.settings_default_terms)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -427,7 +427,7 @@ fun AccountSettingsScreen(
                 OutlinedTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
-                    label = { Text("Beneficiary Bank") },
+                    label = { Text(stringResource(R.string.settings_bank_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -438,7 +438,7 @@ fun AccountSettingsScreen(
                         ibanNumber = it
                         ibanError = null
                     },
-                    label = { Text("IBAN Account") },
+                    label = { Text(stringResource(R.string.settings_iban)) },
                     isError = ibanError != null,
                     supportingText = ibanError?.let { msg -> { Text(msg, color = StatusOverdue) } },
                     singleLine = true,
@@ -454,7 +454,7 @@ fun AccountSettingsScreen(
                             bicCode = it
                             bicError = null
                         },
-                        label = { Text("BIC / SWIFT") },
+                        label = { Text(stringResource(R.string.settings_bic)) },
                         isError = bicError != null,
                         supportingText = bicError?.let { msg -> { Text(msg, color = StatusOverdue) } },
                         singleLine = true,
@@ -465,7 +465,7 @@ fun AccountSettingsScreen(
                     OutlinedTextField(
                         value = defaultVatRate,
                         onValueChange = { defaultVatRate = it },
-                        label = { Text("Standard VAT %") },
+                        label = { Text(stringResource(R.string.settings_std_vat)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -485,13 +485,13 @@ fun AccountSettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Wero Instant Wire (EPI) Active",
+                                text = stringResource(R.string.settings_wero_active),
                                 fontSize = 11.sp,
                                 color = OceanBlue,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Direct European account-to-account settlement to $bankName ${BusinessProfile.formatIbanDisplay(ibanNumber)}",
+                                text = stringResource(R.string.settings_wero_desc, bankName, BusinessProfile.formatIbanDisplay(ibanNumber)),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -520,7 +520,7 @@ fun AccountSettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Open Owner Payouts & Settlement Ledger",
+                            text = stringResource(R.string.settings_open_payouts),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -587,7 +587,7 @@ fun AccountSettingsScreen(
 
                 SettingsNavRow(
                     icon = Icons.Default.VerifiedUser,
-                    title = "Data Safety Policy (Google Play)",
+                    title = stringResource(R.string.settings_data_safety),
                     onClick = { showDataSafetyDialog = true }
                 )
 
@@ -595,7 +595,7 @@ fun AccountSettingsScreen(
 
                 SettingsNavRow(
                     icon = Icons.Default.Security,
-                    title = "Security & Data Privacy Policy",
+                    title = stringResource(R.string.settings_security_privacy),
                     onClick = { showSecurityPolicyDialog = true }
                 )
 
@@ -603,7 +603,7 @@ fun AccountSettingsScreen(
 
                 SettingsNavRow(
                     icon = Icons.Default.HealthAndSafety,
-                    title = "Health & Wellness Disclaimer",
+                    title = stringResource(R.string.settings_health_disclaimer),
                     onClick = { showHealthDisclaimerDialog = true }
                 )
             }
@@ -638,19 +638,19 @@ fun AccountSettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SupportAgent,
-                            contentDescription = "Contact Service",
+                            contentDescription = stringResource(R.string.settings_contact_service),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Column {
                         Text(
-                            text = "Contact Service",
+                            text = stringResource(R.string.settings_contact_service),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Oistars Webshop Brands Support Desk",
+                            text = stringResource(R.string.settings_support_desk),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -671,7 +671,7 @@ fun AccountSettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SERVICE EMAIL",
+                                text = stringResource(R.string.settings_service_email_eyebrow),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = OceanBlue
@@ -691,11 +691,11 @@ fun AccountSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy Contact Email",
+                                contentDescription = stringResource(R.string.settings_copy_email_cd),
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Copy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.settings_copy), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -722,7 +722,7 @@ fun AccountSettingsScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Contact Form", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(stringResource(R.string.settings_contact_form), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
                     OutlinedButton(
@@ -746,7 +746,7 @@ fun AccountSettingsScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Direct Email", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(stringResource(R.string.settings_direct_email), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
@@ -818,8 +818,8 @@ fun AccountSettingsScreen(
                 onClick = {
                     val validIban = BusinessProfile.isValidIbanFormat(ibanNumber)
                     val validBic = BusinessProfile.isValidBicFormat(bicCode)
-                    ibanError = if (!validIban) "Enter a valid IBAN passing MOD-97-10 check (e.g. NL43 INGB 0006 3721 46)" else null
-                    bicError = if (!validBic) "Enter a valid 8 or 11 character BIC" else null
+                    ibanError = if (!validIban) context.getString(R.string.settings_iban_invalid) else null
+                    bicError = if (!validBic) context.getString(R.string.settings_bic_invalid) else null
                     if (!validIban || !validBic) return@Button
 
                     val updatedProfile = businessProfile.copy(
@@ -870,7 +870,7 @@ fun AccountSettingsScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Log Out", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_logout), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -886,7 +886,12 @@ fun AccountSettingsScreen(
             title = { Text(stringResource(R.string.settings_saved_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Saved '$legalName' (${BusinessProfile.formatIbanDisplay(ibanNumber)} / ${bicCode.uppercase()}). Changes are now synced across Dashboard, Payouts, Invoices, PDFs, and CSV exports."
+                    stringResource(
+                        R.string.settings_saved_body,
+                        legalName,
+                        BusinessProfile.formatIbanDisplay(ibanNumber),
+                        bicCode.uppercase()
+                    )
                 )
             },
             confirmButton = {
@@ -904,8 +909,8 @@ fun AccountSettingsScreen(
     if (showLogoutConfirm && onLogout != null) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("Confirm Sign Out", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to end your current session?") },
+            title = { Text(stringResource(R.string.settings_logout_confirm_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.settings_logout_confirm_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -914,12 +919,12 @@ fun AccountSettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue)
                 ) {
-                    Text("Log Out", color = Color.White)
+                    Text(stringResource(R.string.settings_logout), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -929,25 +934,25 @@ fun AccountSettingsScreen(
     if (showHealthDisclaimerDialog) {
         AlertDialog(
             onDismissRequest = { showHealthDisclaimerDialog = false },
-            title = { Text("Health & Wellness Disclaimer", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_health_disclaimer), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "1. Financial & Operational Disclaimer: Metrics, tax estimations, and invoice balance calculations are provided solely for operational tracking and do not constitute certified public accounting or tax fiduciary advice.",
+                        text = stringResource(R.string.settings_health_body_1),
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "2. Ergonomic Health: Prolonged ledger auditing can cause eye fatigue and RSI. Please observe the 20-20-20 rule and maintain proper ambient lighting during intensive billing operations.",
+                        text = stringResource(R.string.settings_health_body_2),
                         fontSize = 13.sp
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showHealthDisclaimerDialog = false }) {
-                    Text("Understood")
+                    Text(stringResource(R.string.settings_understood))
                 }
             }
         )

@@ -186,6 +186,7 @@ data class ExpenseEntity(
     val currency: String = "EUR",
     val expenseDate: Long = System.currentTimeMillis(),
     val receiptRef: String = "",
+    val receiptImagePath: String = "",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -222,6 +223,15 @@ data class BotConfigEntity(
     val activeMode: String = "PAPER",
     val targetCurrency: String = "EUR",
     val kycStatus: String = "UNVERIFIED", // UNVERIFIED, PENDING, VERIFIED, REJECTED
+    val signalAlertsEnabled: Boolean = false,
+    val kycLegalName: String = "",
+    val kycCountryCode: String = "NL",
+    val kycDocType: String = "Passport",
+    val kycRefId: String = "",
+    val kycSubmittedAt: Long = 0L,
+    val strategyPreset: String = "BALANCED",
+    val stopLossPercent: Double = 2.5,
+    val takeProfitPercent: Double = 5.0,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -238,5 +248,26 @@ data class BotOrderEntity(
     val status: String = "FILLED",
     val signalConfidence: Double = 0.0,
     val brokerOrderId: String = "",
+    val realizedPnl: Double = 0.0,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bot_positions")
+data class BotPositionEntity(
+    @PrimaryKey
+    val id: String,
+    val mode: String = "PAPER", // PAPER or LIVE
+    val symbol: String = "BTC/USDT",
+    val side: String = "BUY", // BUY (long) or SELL (short)
+    val qty: Double = 0.0,
+    val entryPrice: Double = 0.0,
+    val notionalAmount: Double = 0.0,
+    val quoteCurrency: String = "USDC",
+    val status: String = "OPEN", // OPEN or CLOSED
+    val exitPrice: Double? = null,
+    val realizedPnl: Double = 0.0,
+    val openedAt: Long = System.currentTimeMillis(),
+    val closedAt: Long? = null,
+    val stopLossPrice: Double? = null,
+    val takeProfitPrice: Double? = null
 )

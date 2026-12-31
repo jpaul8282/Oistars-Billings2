@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddCard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dangerous
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -64,14 +66,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BotConfigEntity
 import com.example.data.local.BotOrderEntity
+import com.example.data.local.BotPositionEntity
 import com.example.data.local.WalletEntity
+import com.example.data.service.MarketPricesSnapshot
 import com.example.data.service.NeuralMarketPair
+import com.example.data.service.StrategyPreset
 import com.example.data.service.TradingMode
 import com.example.data.service.WiseCorridor
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPending
+import com.example.util.NeuralBotCsvExporter
 import com.oistars.billings.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -186,15 +192,26 @@ internal fun NeuralBotControlCard(
     isRunningCycle: Boolean,
     onUpdateConfig: (BotConfigEntity) -> Unit,
     onKillSwitch: (Boolean) -> Unit,
-    onRunCycle: () -> Unit
+    onRunCycle: () -> Unit,
+    onApplyPreset: (StrategyPreset) -> Unit = {}
 ) {
     var maxOrderText by remember(config.maxOrderAmount) { mutableStateOf(formatPlainNumber(config.maxOrderAmount)) }
     var maxDailyLossText by remember(config.maxDailyLoss) { mutableStateOf(formatPlainNumber(config.maxDailyLoss)) }
+    var stopLossText by remember(config.stopLossPercent) { mutableStateOf(formatPlainNumber(config.stopLossPercent)) }
+    var takeProfitText by remember(config.takeProfitPercent) { mutableStateOf(formatPlainNumber(config.takeProfitPercent)) }
     var minConfSlider by remember(config.minConfidence) { mutableFloatStateOf(config.minConfidence.toFloat().coerceIn(0.5f, 0.95f)) }
 
-    LaunchedEffect(config.maxOrderAmount, config.maxDailyLoss, config.minConfidence) {
+    LaunchedEffect(
+        config.maxOrderAmount,
+        config.maxDailyLoss,
+        config.minConfidence,
+        config.stopLossPercent,
+        config.takeProfitPercent
+    ) {
         maxOrderText = formatPlainNumber(config.maxOrderAmount)
         maxDailyLossText = formatPlainNumber(config.maxDailyLoss)
+        stopLossText = formatPlainNumber(config.stopLossPercent)
+        takeProfitText = formatPlainNumber(config.takeProfitPercent)
         minConfSlider = config.minConfidence.toFloat().coerceIn(0.5f, 0.95f)
     }
 
@@ -286,6 +303,34 @@ internal fun NeuralBotControlCard(
                 }
             }
 
+            // Strategy Presets
+            Text(
+                text = stringResource(R.string.neural_preset_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val activePreset = StrategyPreset.fromString(config.strategyPreset)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StrategyPreset.entries.forEach { preset ->
+                    val presetLabel = when (preset) {
+                        StrategyPreset.CONSERVATIVE -> stringResource(R.string.neural_preset_conservative)
+                        StrategyPreset.BALANCED -> stringResource(R.string.neural_preset_balanced)
+                        StrategyPreset.MOMENTUM -> stringResource(R.string.neural_preset_momentum)
+                    }
+                    FilterChip(
+                        selected = activePreset == preset,
+                        onClick = { onApplyPreset(preset) },
+                        label = { Text(presetLabel, maxLines = 1) },
+                        modifier = Modifier.testTag("neural_preset_${preset.name.lowercase()}")
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -312,6 +357,32 @@ internal fun NeuralBotControlCard(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = stopLossText,
+                    onValueChange = { stopLossText = it },
+                    label = { Text(stringResource(R.string.neural_sl_percent)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("neural_sl_percent_input")
+                )
+                OutlinedTextField(
+                    value = takeProfitText,
+                    onValueChange = { takeProfitText = it },
+                    label = { Text(stringResource(R.string.neural_tp_percent)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("neural_tp_percent_input")
+                )
+            }
+
             Column {
                 Text(
                     text = stringResource(R.string.neural_bot_min_confidence, (minConfSlider * 100).toInt()),
@@ -334,11 +405,15 @@ internal fun NeuralBotControlCard(
                     onClick = {
                         val parsedOrder = maxOrderText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 } ?: config.maxOrderAmount
                         val parsedLoss = maxDailyLossText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 } ?: config.maxDailyLoss
+                        val parsedSl = stopLossText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 } ?: config.stopLossPercent
+                        val parsedTp = takeProfitText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 } ?: config.takeProfitPercent
                         onUpdateConfig(
                             config.copy(
                                 maxOrderAmount = parsedOrder,
                                 maxDailyLoss = parsedLoss,
-                                minConfidence = minConfSlider.toDouble()
+                                minConfidence = minConfSlider.toDouble(),
+                                stopLossPercent = parsedSl,
+                                takeProfitPercent = parsedTp
                             )
                         )
                     },
@@ -377,6 +452,32 @@ internal fun NeuralBotControlCard(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.neural_signal_alerts_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.neural_signal_alerts_sub),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.signalAlertsEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig(config.copy(signalAlertsEnabled = enabled))
+                    },
+                    modifier = Modifier.testTag("neural_signal_alerts_switch")
+                )
+            }
+
             HorizontalDivider()
 
             Button(
@@ -406,6 +507,7 @@ internal fun NeuralBotControlCard(
 @Composable
 internal fun GlobalFundingAndWiseCards(
     mode: TradingMode,
+    marketPrices: MarketPricesSnapshot,
     onFundWallet: (currency: String, amount: Double) -> Unit,
     onSendWisePayout: (corridor: WiseCorridor, amount: Double, recipientId: String) -> Unit
 ) {
@@ -553,6 +655,22 @@ internal fun GlobalFundingAndWiseCards(
                     Text(stringResource(R.string.neural_wise_send), maxLines = 1)
                 }
             }
+            val parsedPayout = payoutAmountText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+            val debitCurrency = if (selectedCorridor.currency in listOf("EUR", "GBP", "USD", "USDC")) selectedCorridor.currency else "EUR"
+            val estDelivered = marketPrices.corridorPreview(parsedPayout, debitCurrency, selectedCorridor)
+            Surface(
+                color = OceanBlue.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val fxLabel = if (marketPrices.isLiveFx) "Live FX" else "Offline ref FX"
+                Text(
+                    text = "Est. recipient: ${String.format(Locale.US, "%,.2f", estDelivered)} ${selectedCorridor.currency} (debit $debitCurrency • $fxLabel)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
@@ -560,15 +678,36 @@ internal fun GlobalFundingAndWiseCards(
 @Composable
 internal fun BotOrdersHistorySection(
     mode: TradingMode,
-    orders: List<BotOrderEntity>
+    orders: List<BotOrderEntity>,
+    positions: List<BotPositionEntity> = emptyList()
 ) {
+    val context = LocalContext.current
     val formatter = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "${stringResource(R.string.neural_orders_title)} (${orders.size})",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "${stringResource(R.string.neural_orders_title)} (${orders.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            OutlinedButton(
+                onClick = { NeuralBotCsvExporter.exportAndShareCsv(context, mode, orders, positions) },
+                enabled = orders.isNotEmpty() || positions.any { it.mode.equals(mode.label, ignoreCase = true) },
+                modifier = Modifier.testTag("neural_export_csv_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = stringResource(R.string.neural_export_csv),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.neural_export_csv), maxLines = 1)
+            }
+        }
         if (orders.isEmpty()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),

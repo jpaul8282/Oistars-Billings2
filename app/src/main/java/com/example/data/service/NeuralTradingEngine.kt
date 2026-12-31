@@ -114,6 +114,76 @@ data class LiveReadinessSnapshot(
         get() = missingRequirements.isEmpty()
 }
 
+enum class StrategyPreset(
+    val label: String,
+    val maxOrderAmount: Double,
+    val maxDailyLoss: Double,
+    val minConfidence: Double,
+    val stopLossPercent: Double,
+    val takeProfitPercent: Double
+) {
+    CONSERVATIVE("Conservative", 50.0, 125.0, 0.80, 1.5, 3.0),
+    BALANCED("Balanced", 100.0, 250.0, 0.72, 2.5, 5.0),
+    MOMENTUM("Momentum", 250.0, 500.0, 0.62, 4.0, 8.5);
+
+    companion object {
+        fun fromString(value: String?): StrategyPreset =
+            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: BALANCED
+    }
+}
+
+object RiskTargetsCalculator {
+    const val TRIGGER_STOP_LOSS = "STOP_LOSS"
+    const val TRIGGER_TAKE_PROFIT = "TAKE_PROFIT"
+
+    fun stopLossPrice(entryPrice: Double, side: String, stopLossPercent: Double): Double? {
+        if (entryPrice <= 0.0 || stopLossPercent <= 0.0) return null
+        val clampedPct = stopLossPercent.coerceIn(0.1, 95.0) / 100.0
+        val raw = if (side.equals("SELL", ignoreCase = true)) {
+            entryPrice * (1.0 + clampedPct)
+        } else {
+            entryPrice * (1.0 - clampedPct)
+        }
+        return roundPrice(raw)
+    }
+
+    fun takeProfitPrice(entryPrice: Double, side: String, takeProfitPercent: Double): Double? {
+        if (entryPrice <= 0.0 || takeProfitPercent <= 0.0) return null
+        val clampedPct = takeProfitPercent.coerceIn(0.1, 500.0) / 100.0
+        val raw = if (side.equals("SELL", ignoreCase = true)) {
+            (entryPrice * (1.0 - clampedPct)).coerceAtLeast(0.0001)
+        } else {
+            entryPrice * (1.0 + clampedPct)
+        }
+        return roundPrice(raw)
+    }
+
+    fun evaluateTrigger(
+        position: com.example.data.local.BotPositionEntity,
+        markPrice: Double
+    ): String? {
+        if (!position.status.equals("OPEN", ignoreCase = true) || markPrice <= 0.0) return null
+        val sl = position.stopLossPrice
+        val tp = position.takeProfitPrice
+        val isShort = position.side.equals("SELL", ignoreCase = true)
+        return if (isShort) {
+            when {
+                sl != null && markPrice >= sl -> TRIGGER_STOP_LOSS
+                tp != null && markPrice <= tp -> TRIGGER_TAKE_PROFIT
+                else -> null
+            }
+        } else {
+            when {
+                sl != null && markPrice <= sl -> TRIGGER_STOP_LOSS
+                tp != null && markPrice >= tp -> TRIGGER_TAKE_PROFIT
+                else -> null
+            }
+        }
+    }
+
+    private fun roundPrice(value: Double): Double = (value * 10_000.0).roundToLong() / 10_000.0
+}
+
 object LocalNeuralSignalService {
     /**
      * Local deterministic momentum/mean-reversion signal engine for paper testing and pre-trade

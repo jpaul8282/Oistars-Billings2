@@ -5,6 +5,9 @@ import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
+import com.example.data.local.BotConfigEntity
+import com.example.data.local.BotOrderEntity
+import com.example.data.local.BotPositionEntity
 import com.example.data.local.BusinessProfileStore
 import com.example.data.local.ClientEntity
 import com.example.data.local.ExpenseEntity
@@ -13,6 +16,7 @@ import com.example.data.local.PaymentEntity
 import com.example.data.local.PayoutEntity
 import com.example.data.local.SecureFieldCipher
 import com.example.data.local.SubscriptionEntity
+import com.example.data.local.WalletEntity
 import com.example.data.model.BusinessProfile
 import com.example.data.model.Order
 import org.json.JSONArray
@@ -31,7 +35,10 @@ data class BackupSummary(
     val subscriptionsCount: Int,
     val paymentsCount: Int,
     val payoutsCount: Int,
-    val ordersCount: Int
+    val ordersCount: Int,
+    val tradingWalletsCount: Int = 0,
+    val botOrdersCount: Int = 0,
+    val botPositionsCount: Int = 0
 )
 
 /**
@@ -132,9 +139,13 @@ object LocalBackupManager {
         }
         val expenses = database.expenseDao().getAllExpensesOnce()
         val orders = database.orderDao().getAllOrdersOnce()
+        val tradingWallets = database.walletDao().getAllWalletsOnce()
+        val botConfig = database.botConfigDao().getConfigOnce()
+        val botOrders = database.botOrderDao().getAllOrdersOnce()
+        val botPositions = database.botPositionDao().getAllPositionsOnce()
 
         val root = JSONObject().apply {
-            put("schemaVersion", 6)
+            put("schemaVersion", 10)
             put("businessProfile", serializeProfile(profile))
             put("clients", JSONArray().apply { clients.forEach { put(serializeClient(it)) } })
             put("invoices", JSONArray().apply { invoices.forEach { put(serializeInvoice(it)) } })
@@ -143,6 +154,10 @@ object LocalBackupManager {
             put("payouts", JSONArray().apply { payouts.forEach { put(serializePayout(it)) } })
             put("expenses", JSONArray().apply { expenses.forEach { put(serializeExpense(it)) } })
             put("orders", JSONArray().apply { orders.forEach { put(serializeOrder(it)) } })
+            put("tradingWallets", JSONArray().apply { tradingWallets.forEach { put(serializeWallet(it)) } })
+            botConfig?.let { put("botConfig", serializeBotConfig(it)) }
+            put("botOrders", JSONArray().apply { botOrders.forEach { put(serializeBotOrder(it)) } })
+            put("botPositions", JSONArray().apply { botPositions.forEach { put(serializeBotPosition(it)) } })
         }
 
         val summary = BackupSummary(
@@ -152,7 +167,10 @@ object LocalBackupManager {
             subscriptionsCount = subscriptions.size,
             paymentsCount = payments.size,
             payoutsCount = payouts.size,
-            ordersCount = orders.size
+            ordersCount = orders.size,
+            tradingWalletsCount = tradingWallets.size,
+            botOrdersCount = botOrders.size,
+            botPositionsCount = botPositions.size
         )
         return root.toString() to summary
     }
@@ -170,6 +188,10 @@ object LocalBackupManager {
         val payouts = root.optJSONArray("payouts")?.let { parsePayouts(it) } ?: emptyList()
         val expenses = root.optJSONArray("expenses")?.let { parseExpenses(it) } ?: emptyList()
         val orders = root.optJSONArray("orders")?.let { parseOrders(it) } ?: emptyList()
+        val tradingWallets = root.optJSONArray("tradingWallets")?.let { parseWallets(it) } ?: emptyList()
+        val botConfig = root.optJSONObject("botConfig")?.let { parseBotConfig(it) }
+        val botOrders = root.optJSONArray("botOrders")?.let { parseBotOrders(it) } ?: emptyList()
+        val botPositions = root.optJSONArray("botPositions")?.let { parseBotPositions(it) } ?: emptyList()
 
         database.withTransaction {
             if (clients.isNotEmpty()) database.clientDao().insertClients(clients)
@@ -183,6 +205,10 @@ object LocalBackupManager {
             }
             if (expenses.isNotEmpty()) database.expenseDao().insertExpenses(expenses)
             if (orders.isNotEmpty()) database.orderDao().insertOrders(orders)
+            tradingWallets.forEach { database.walletDao().upsertWallet(it) }
+            botConfig?.let { database.botConfigDao().upsertConfig(it) }
+            if (botOrders.isNotEmpty()) database.botOrderDao().insertOrders(botOrders)
+            if (botPositions.isNotEmpty()) database.botPositionDao().insertPositions(botPositions)
         }
 
         root.optJSONObject("businessProfile")?.let { obj ->
@@ -197,7 +223,10 @@ object LocalBackupManager {
             subscriptionsCount = subscriptions.size,
             paymentsCount = payments.size,
             payoutsCount = payouts.size,
-            ordersCount = orders.size
+            ordersCount = orders.size,
+            tradingWalletsCount = tradingWallets.size,
+            botOrdersCount = botOrders.size,
+            botPositionsCount = botPositions.size
         )
     }
 
@@ -378,6 +407,7 @@ object LocalBackupManager {
         put("description", e.description); put("netAmount", e.netAmount); put("vatRate", e.vatRate)
         put("vatAmount", e.vatAmount); put("grossAmount", e.grossAmount); put("currency", e.currency)
         put("expenseDate", e.expenseDate); put("receiptRef", e.receiptRef)
+        put("receiptImagePath", e.receiptImagePath)
         put("notes", e.notes); put("createdAt", e.createdAt)
     }
 
@@ -389,7 +419,9 @@ object LocalBackupManager {
             netAmount = o.optDouble("netAmount", 0.0), vatRate = o.optDouble("vatRate", 21.0),
             vatAmount = o.optDouble("vatAmount", 0.0), grossAmount = o.optDouble("grossAmount", 0.0),
             currency = o.optString("currency", "EUR"), expenseDate = o.optLong("expenseDate", 0L),
-            receiptRef = o.optString("receiptRef", ""), notes = o.optString("notes", ""),
+            receiptRef = o.optString("receiptRef", ""),
+            receiptImagePath = o.optString("receiptImagePath", ""),
+            notes = o.optString("notes", ""),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
         )
     }
@@ -417,4 +449,119 @@ object LocalBackupManager {
             customerName = o.optString("customerName", "")
         )
     }
+
+    private fun serializeWallet(w: WalletEntity) = JSONObject().apply {
+        put("id", w.id); put("mode", w.mode); put("currency", w.currency)
+        put("availableBalance", w.availableBalance); put("lockedBalance", w.lockedBalance)
+        put("updatedAt", w.updatedAt)
+    }
+
+    private fun parseWallets(arr: JSONArray) = (0 until arr.length()).map { i ->
+        val o = arr.getJSONObject(i)
+        WalletEntity(
+            id = o.getString("id"),
+            mode = o.optString("mode", "PAPER"),
+            currency = o.optString("currency", "EUR"),
+            availableBalance = o.optDouble("availableBalance", 0.0),
+            lockedBalance = o.optDouble("lockedBalance", 0.0),
+            updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun serializeBotConfig(c: BotConfigEntity) = JSONObject().apply {
+        put("id", c.id); put("enabled", c.enabled); put("killSwitch", c.killSwitch)
+        put("symbol", c.symbol); put("maxOrderAmount", c.maxOrderAmount)
+        put("maxDailyLoss", c.maxDailyLoss); put("minConfidence", c.minConfidence)
+        put("activeMode", c.activeMode); put("targetCurrency", c.targetCurrency)
+        put("kycStatus", c.kycStatus); put("signalAlertsEnabled", c.signalAlertsEnabled)
+        put("kycLegalName", c.kycLegalName); put("kycCountryCode", c.kycCountryCode)
+        put("kycDocType", c.kycDocType); put("kycRefId", c.kycRefId)
+        put("kycSubmittedAt", c.kycSubmittedAt)
+        put("strategyPreset", c.strategyPreset)
+        put("stopLossPercent", c.stopLossPercent)
+        put("takeProfitPercent", c.takeProfitPercent)
+        put("updatedAt", c.updatedAt)
+    }
+
+    private fun parseBotConfig(o: JSONObject) = BotConfigEntity(
+        id = o.optString("id", "default"),
+        enabled = o.optBoolean("enabled", false),
+        killSwitch = o.optBoolean("killSwitch", false),
+        symbol = o.optString("symbol", "BTC/USDT"),
+        maxOrderAmount = o.optDouble("maxOrderAmount", 100.0),
+        maxDailyLoss = o.optDouble("maxDailyLoss", 250.0),
+        minConfidence = o.optDouble("minConfidence", 0.72),
+        activeMode = o.optString("activeMode", "PAPER"),
+        targetCurrency = o.optString("targetCurrency", "EUR"),
+        kycStatus = o.optString("kycStatus", "UNVERIFIED"),
+        signalAlertsEnabled = o.optBoolean("signalAlertsEnabled", false),
+        kycLegalName = o.optString("kycLegalName", ""),
+        kycCountryCode = o.optString("kycCountryCode", "NL"),
+        kycDocType = o.optString("kycDocType", "Passport"),
+        kycRefId = o.optString("kycRefId", ""),
+        kycSubmittedAt = o.optLong("kycSubmittedAt", 0L),
+        strategyPreset = o.optString("strategyPreset", "BALANCED"),
+        stopLossPercent = o.optDouble("stopLossPercent", 2.5),
+        takeProfitPercent = o.optDouble("takeProfitPercent", 5.0),
+        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+    )
+
+    private fun serializeBotOrder(b: BotOrderEntity) = JSONObject().apply {
+        put("id", b.id); put("mode", b.mode); put("symbol", b.symbol); put("side", b.side)
+        put("qty", b.qty); put("price", b.price); put("notionalAmount", b.notionalAmount)
+        put("status", b.status); put("signalConfidence", b.signalConfidence)
+        put("brokerOrderId", b.brokerOrderId); put("realizedPnl", b.realizedPnl)
+        put("createdAt", b.createdAt)
+    }
+
+    private fun parseBotOrders(arr: JSONArray) = (0 until arr.length()).map { i ->
+        val o = arr.getJSONObject(i)
+        BotOrderEntity(
+            id = o.getString("id"),
+            mode = o.optString("mode", "PAPER"),
+            symbol = o.optString("symbol", "BTC/USDT"),
+            side = o.optString("side", "BUY"),
+            qty = o.optDouble("qty", 0.0),
+            price = o.optDouble("price", 0.0),
+            notionalAmount = o.optDouble("notionalAmount", 0.0),
+            status = o.optString("status", "FILLED"),
+            signalConfidence = o.optDouble("signalConfidence", 0.0),
+            brokerOrderId = o.optString("brokerOrderId", ""),
+            realizedPnl = o.optDouble("realizedPnl", 0.0),
+            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun serializeBotPosition(p: BotPositionEntity) = JSONObject().apply {
+        put("id", p.id); put("mode", p.mode); put("symbol", p.symbol); put("side", p.side)
+        put("qty", p.qty); put("entryPrice", p.entryPrice); put("notionalAmount", p.notionalAmount)
+        put("quoteCurrency", p.quoteCurrency); put("status", p.status)
+        p.exitPrice?.let { put("exitPrice", it) }
+        put("realizedPnl", p.realizedPnl); put("openedAt", p.openedAt)
+        p.closedAt?.let { put("closedAt", it) }
+        p.stopLossPrice?.let { put("stopLossPrice", it) }
+        p.takeProfitPrice?.let { put("takeProfitPrice", it) }
+    }
+
+    private fun parseBotPositions(arr: JSONArray) = (0 until arr.length()).map { i ->
+        val o = arr.getJSONObject(i)
+        BotPositionEntity(
+            id = o.getString("id"),
+            mode = o.optString("mode", "PAPER"),
+            symbol = o.optString("symbol", "BTC/USDT"),
+            side = o.optString("side", "BUY"),
+            qty = o.optDouble("qty", 0.0),
+            entryPrice = o.optDouble("entryPrice", 0.0),
+            notionalAmount = o.optDouble("notionalAmount", 0.0),
+            quoteCurrency = o.optString("quoteCurrency", "USDC"),
+            status = o.optString("status", "OPEN"),
+            exitPrice = if (o.has("exitPrice") && !o.isNull("exitPrice")) o.getDouble("exitPrice") else null,
+            realizedPnl = o.optDouble("realizedPnl", 0.0),
+            openedAt = o.optLong("openedAt", System.currentTimeMillis()),
+            closedAt = if (o.has("closedAt") && !o.isNull("closedAt")) o.getLong("closedAt") else null,
+            stopLossPrice = if (o.has("stopLossPrice") && !o.isNull("stopLossPrice")) o.getDouble("stopLossPrice") else null,
+            takeProfitPrice = if (o.has("takeProfitPrice") && !o.isNull("takeProfitPrice")) o.getDouble("takeProfitPrice") else null
+        )
+    }
 }
+

@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.AlertDialog
@@ -43,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,7 +63,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,10 +75,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ExpenseEntity
+import com.example.data.model.BusinessProfile
 import com.example.data.model.ExpenseCategory
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.example.util.ExpenseReceiptStorage
+import com.example.util.ExpensesCsvExporter
 import com.oistars.billings.R
 import java.util.Locale
 import kotlin.math.round
@@ -88,10 +104,12 @@ fun ExpensesLedgerSection(
     currency: String = "EUR",
     defaultVatRate: Double = 21.0,
     searchQuery: String = "",
+    businessProfile: BusinessProfile = BusinessProfile(),
     onSaveExpense: (ExpenseEntity) -> Unit,
     onDeleteExpense: (ExpenseEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf<String>("ALL") }
     var showFormDialog by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -143,27 +161,50 @@ fun ExpensesLedgerSection(
                 )
             }
 
-            // Category Filter Chips
+            // Category Filter Chips & CSV Export
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = selectedCategory == "ALL",
-                    onClick = { selectedCategory = "ALL" },
-                    label = { Text(stringResource(R.string.expenses_filter_all), fontSize = 12.sp) },
-                    modifier = Modifier.testTag("expense_filter_all")
-                )
-                ExpenseCategory.entries.forEach { cat ->
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = selectedCategory == cat.name,
-                        onClick = { selectedCategory = cat.name },
-                        label = { Text(expenseCategoryLabel(cat), fontSize = 12.sp) },
-                        modifier = Modifier.testTag("expense_filter_${cat.name.lowercase()}")
+                        selected = selectedCategory == "ALL",
+                        onClick = { selectedCategory = "ALL" },
+                        label = { Text(stringResource(R.string.expenses_filter_all), fontSize = 12.sp) },
+                        modifier = Modifier.testTag("expense_filter_all")
                     )
+                    ExpenseCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat.name,
+                            onClick = { selectedCategory = cat.name },
+                            label = { Text(expenseCategoryLabel(cat), fontSize = 12.sp) },
+                            modifier = Modifier.testTag("expense_filter_${cat.name.lowercase()}")
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        ExpensesCsvExporter.exportAndShareCsv(context, filteredExpenses, businessProfile)
+                    },
+                    enabled = filteredExpenses.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("expenses_export_csv_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = stringResource(R.string.expenses_export_csv),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.action_export_csv), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -275,6 +316,7 @@ fun ExpensesLedgerSection(
             confirmButton = {
                 Button(
                     onClick = {
+                        ExpenseReceiptStorage.deleteReceipt(exp.receiptImagePath)
                         onDeleteExpense(exp)
                         deletingExpense = null
                     },
@@ -388,6 +430,32 @@ private fun ExpenseListCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (expense.receiptImagePath.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            color = OceanBlue.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = stringResource(R.string.receipt_attached_badge),
+                                    tint = OceanBlue,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.receipt_attached_badge),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OceanBlue
+                                )
+                            }
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onEdit, modifier = Modifier.testTag("expense_edit_${expense.id}")) {
@@ -421,6 +489,7 @@ private fun ExpenseFormDialog(
     onDismiss: () -> Unit,
     onSave: (ExpenseEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var vendor by remember { mutableStateOf(existing?.vendorName ?: "") }
     var description by remember { mutableStateOf(existing?.description ?: "") }
     var selectedCategory by remember { mutableStateOf(ExpenseCategory.fromString(existing?.category ?: ExpenseCategory.SOFTWARE.name)) }
@@ -428,7 +497,31 @@ private fun ExpenseFormDialog(
     var netAmountText by remember { mutableStateOf(existing?.let { String.format(Locale.US, "%.2f", it.netAmount) } ?: "") }
     var vatRateText by remember { mutableStateOf((existing?.vatRate ?: defaultVatRate).toInt().toString()) }
     var receiptRef by remember { mutableStateOf(existing?.receiptRef ?: "") }
+    var receiptImagePath by remember { mutableStateOf(existing?.receiptImagePath ?: "") }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    val receiptBitmap = remember(receiptImagePath) { ExpenseReceiptStorage.loadReceiptBitmap(receiptImagePath) }
+
+    val receiptPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            ExpenseReceiptStorage.saveReceiptFromUri(context, uri, existing?.id ?: vendor.ifBlank { "exp" })
+                .onSuccess { newPath ->
+                    if (receiptImagePath.isNotBlank() && receiptImagePath != newPath) {
+                        ExpenseReceiptStorage.deleteReceipt(receiptImagePath)
+                    }
+                    receiptImagePath = newPath
+                    Toast.makeText(context, context.getString(R.string.receipt_saved_toast), Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.receipt_save_error, err.localizedMessage ?: "error"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+        }
+    }
 
     val netValue = (netAmountText.replace(',', '.').toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
     val vatRateValue = (vatRateText.replace(',', '.').toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0)
@@ -556,6 +649,61 @@ private fun ExpenseFormDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // Zero-permission Photo Picker receipt attachment
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.receipt_photo_label),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (receiptBitmap != null) {
+                        Image(
+                            bitmap = receiptBitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.receipt_preview_cd),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                receiptPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("expense_attach_receipt_btn")
+                        ) {
+                            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (receiptImagePath.isBlank()) {
+                                    stringResource(R.string.receipt_attach_btn)
+                                } else {
+                                    stringResource(R.string.receipt_replace_btn)
+                                },
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (receiptImagePath.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    ExpenseReceiptStorage.deleteReceipt(receiptImagePath)
+                                    receiptImagePath = ""
+                                },
+                                modifier = Modifier.testTag("expense_remove_receipt_btn")
+                            ) {
+                                Text(stringResource(R.string.receipt_remove_btn), color = StatusOverdue, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -581,6 +729,7 @@ private fun ExpenseFormDialog(
                         currency = existing?.currency ?: currency,
                         expenseDate = existing?.expenseDate ?: now,
                         receiptRef = receiptRef.trim(),
+                        receiptImagePath = receiptImagePath,
                         notes = notes.trim(),
                         createdAt = existing?.createdAt ?: now
                     )

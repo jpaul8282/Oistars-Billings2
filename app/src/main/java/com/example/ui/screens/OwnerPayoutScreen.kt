@@ -350,13 +350,13 @@ fun OwnerPayoutScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     Icons.Default.Verified,
-                                    contentDescription = "Verified Owner",
+                                    contentDescription = stringResource(R.string.payout_verified_owner_cd),
                                     tint = OceanBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
-                                text = "Beneficiary Owner • $activeLegalName",
+                                text = stringResource(R.string.payout_beneficiary_owner, activeLegalName),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -404,7 +404,7 @@ fun OwnerPayoutScreen(
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            text = "Wero Instant",
+                                            text = stringResource(R.string.payout_wero_instant_badge),
                                             color = OceanBlue,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
@@ -417,7 +417,7 @@ fun OwnerPayoutScreen(
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            text = "Active",
+                                            text = stringResource(R.string.payout_active_badge),
                                             color = StatusPaid,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
@@ -431,7 +431,7 @@ fun OwnerPayoutScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "EPI / Wero Identifier: $activeOwnerEmail",
+                                    text = stringResource(R.string.payout_epi_identifier, activeOwnerEmail),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
@@ -440,12 +440,16 @@ fun OwnerPayoutScreen(
                             IconButton(
                                 onClick = {
                                     clipboardManager.setText(AnnotatedString(activeNormalizedIban))
-                                    Toast.makeText(context, "IBAN $activeNormalizedIban copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.payout_iban_copied_toast, activeNormalizedIban),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             ) {
                                 Icon(
                                     Icons.Default.ContentCopy,
-                                    contentDescription = "Copy IBAN",
+                                    contentDescription = stringResource(R.string.payout_copy_iban_cd),
                                     tint = OceanBlue,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -492,7 +496,7 @@ fun OwnerPayoutScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "AVAILABLE FOR WITHDRAWAL",
+                                text = stringResource(R.string.payout_available_eyebrow),
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -516,7 +520,7 @@ fun OwnerPayoutScreen(
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "SEPA Instant Free",
+                                    text = stringResource(R.string.payout_sepa_free_badge),
                                     color = Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium
@@ -537,7 +541,7 @@ fun OwnerPayoutScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "Net funds collected from client invoices & retainer subscriptions ready for owner disbursement.",
+                        text = stringResource(R.string.payout_hero_subtitle),
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 12.sp,
                         lineHeight = 16.sp
@@ -566,7 +570,7 @@ fun OwnerPayoutScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Request Payout",
+                                text = stringResource(R.string.payout_request_button),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -588,12 +592,12 @@ fun OwnerPayoutScreen(
                             ) {
                                 Icon(
                                     Icons.Default.Sync,
-                                    contentDescription = "Sync Payouts",
+                                    contentDescription = stringResource(R.string.payout_sync_cloud_cd),
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sync Cloud", fontSize = 13.sp)
+                                Text(stringResource(R.string.payout_sync_cloud), fontSize = 13.sp)
                             }
                         }
                     }
@@ -618,7 +622,7 @@ fun OwnerPayoutScreen(
                     ) {
                         Column {
                             Text(
-                                text = "In-Transit / Pending",
+                                text = stringResource(R.string.payout_in_transit_label),
                                 color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 11.sp
                             )
@@ -633,7 +637,7 @@ fun OwnerPayoutScreen(
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Total Lifetime Draws",
+                                text = stringResource(R.string.payout_lifetime_draws_label),
                                 color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 11.sp
                             )
@@ -697,7 +701,7 @@ fun OwnerPayoutScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Automated Settlement Rules",
+                                text = stringResource(R.string.payout_auto_rules_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -715,9 +719,9 @@ fun OwnerPayoutScreen(
 
                     Text(
                         text = if (autoPayoutEnabled)
-                            "Auto-settlement is active. Collected client payments will automatically transfer to your beneficiary IBAN on schedule."
+                            stringResource(R.string.payout_auto_rules_active)
                         else
-                            "Auto-settlement is paused. Payouts must be requested manually above.",
+                            stringResource(R.string.payout_auto_rules_paused),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -732,7 +736,7 @@ fun OwnerPayoutScreen(
                                 value = autoPayoutSchedule,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Settlement Frequency") },
+                                label = { Text(stringResource(R.string.payout_schedule_label)) },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = scheduleExpanded) },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -761,7 +765,7 @@ fun OwnerPayoutScreen(
                             OutlinedTextField(
                                 value = minThreshold,
                                 onValueChange = { minThreshold = it },
-                                label = { Text("Min Threshold (€)") },
+                                label = { Text(stringResource(R.string.payout_min_threshold_label)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -770,7 +774,7 @@ fun OwnerPayoutScreen(
                             OutlinedTextField(
                                 value = reserveAmount,
                                 onValueChange = { reserveAmount = it },
-                                label = { Text("Reserve Float (€)") },
+                                label = { Text(stringResource(R.string.payout_reserve_float_label)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -800,7 +804,7 @@ fun OwnerPayoutScreen(
                         ) {
                             Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Rules", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.payout_save_rules), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
 
                         OutlinedButton(
@@ -814,7 +818,7 @@ fun OwnerPayoutScreen(
                         ) {
                             Icon(Icons.Default.Bolt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Auto-Sweep", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.payout_auto_sweep), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -841,7 +845,7 @@ fun OwnerPayoutScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Payout History & Draws",
+                        text = stringResource(R.string.payout_history_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -851,7 +855,7 @@ fun OwnerPayoutScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "${filteredPayouts.size} records",
+                            text = stringResource(R.string.payout_records_count, filteredPayouts.size),
                             color = OceanBlue,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -869,7 +873,7 @@ fun OwnerPayoutScreen(
                     FilterChip(
                         selected = selectedStatusFilter == "ALL",
                         onClick = { selectedStatusFilter = "ALL" },
-                        label = { Text("All (${payouts.size})") },
+                        label = { Text(stringResource(R.string.payout_filter_all, payouts.size)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = OceanBlue.copy(alpha = 0.15f),
                             selectedLabelColor = OceanBlue
@@ -878,7 +882,7 @@ fun OwnerPayoutScreen(
                     FilterChip(
                         selected = selectedStatusFilter == "COMPLETED",
                         onClick = { selectedStatusFilter = "COMPLETED" },
-                        label = { Text("Completed (${metrics.completedPayoutsCount})") },
+                        label = { Text(stringResource(R.string.payout_filter_completed, metrics.completedPayoutsCount)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = StatusPaid.copy(alpha = 0.15f),
                             selectedLabelColor = StatusPaid
@@ -887,7 +891,7 @@ fun OwnerPayoutScreen(
                     FilterChip(
                         selected = selectedStatusFilter == "PROCESSING",
                         onClick = { selectedStatusFilter = "PROCESSING" },
-                        label = { Text("In Transit (${metrics.inTransitPayoutsCount})") },
+                        label = { Text(stringResource(R.string.payout_filter_in_transit, metrics.inTransitPayoutsCount)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = StatusPending.copy(alpha = 0.15f),
                             selectedLabelColor = StatusPending
@@ -922,12 +926,12 @@ fun OwnerPayoutScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No payout records in this filter",
+                            text = stringResource(R.string.payout_empty_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Initiate a new withdrawal using 'Request Payout' above.",
+                            text = stringResource(R.string.payout_empty_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -983,7 +987,11 @@ fun OwnerPayoutScreen(
             onCancelPayout = {
                 onCancelPayout(payout)
                 selectedPayoutForDetail = null
-                Toast.makeText(context, "Payout ${payout.id} cancelled", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.payout_cancelled_toast, payout.id),
+                    Toast.LENGTH_SHORT
+                ).show()
             },
             onDeletePayout = {
                 onDeletePayout(payout)
@@ -1057,7 +1065,7 @@ fun PayoutListItemCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = payout.reference.ifBlank { "Owner Settlement" },
+                        text = payout.reference.ifBlank { stringResource(R.string.payout_default_ref) },
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -1223,8 +1231,8 @@ fun RequestPayoutDialog(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text("Request Owner Payout", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Live Stripe Payouts, Wero (EPI) & SEPA", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.payout_dialog_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(stringResource(R.string.payout_dialog_subtitle), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
@@ -1250,9 +1258,9 @@ fun RequestPayoutDialog(
                     ) {
                         Text(
                             text = when {
-                                isStripeSpeed && stripeConfigured -> "Stripe Balance:"
-                                isIngSpeed && ingConfigured -> "ING Account Balance:"
-                                else -> "Available to Withdraw:"
+                                isStripeSpeed && stripeConfigured -> stringResource(R.string.payout_bal_stripe)
+                                isIngSpeed && ingConfigured -> stringResource(R.string.payout_bal_ing)
+                                else -> stringResource(R.string.payout_bal_available)
                             },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1292,22 +1300,22 @@ fun RequestPayoutDialog(
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { amountInput = it },
-                    label = { Text("Payout Amount (€)") },
+                    label = { Text(stringResource(R.string.payout_amount_label)) },
                     prefix = { Text("€ ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     isError = !isAmountValid && amountInput.isNotBlank(),
                     supportingText = {
                         if (isStripeSpeed && !stripeConfigured) {
-                            Text("Configure STRIPE_SECRET_KEY on backend functions for Stripe payouts", color = StatusPending)
+                            Text(stringResource(R.string.payout_err_stripe_key), color = StatusPending)
                         } else if (isIngSpeed && !ingConfigured) {
-                            Text("Configure ING credentials on backend functions for ING transfers", color = StatusPending)
+                            Text(stringResource(R.string.payout_err_ing_key), color = StatusPending)
                         } else if (enteredAmount > maxWithdrawable) {
-                            Text("Amount exceeds available balance", color = StatusOverdue)
+                            Text(stringResource(R.string.payout_err_exceeds), color = StatusOverdue)
                         } else if (enteredAmount <= 0 && amountInput.isNotBlank()) {
-                            Text("Amount must be greater than €0", color = StatusOverdue)
+                            Text(stringResource(R.string.payout_err_zero), color = StatusOverdue)
                         } else {
-                            Text("Transfer fee: €0.00 (Free)")
+                            Text(stringResource(R.string.payout_fee_free))
                         }
                     },
                     modifier = Modifier
@@ -1316,7 +1324,7 @@ fun RequestPayoutDialog(
                 )
 
                 // Speed Selector Cards
-                Text("Settlement Method", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.payout_method_title), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1351,14 +1359,14 @@ fun RequestPayoutDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Stripe Instant Payout", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(stringResource(R.string.payout_speed_stripe_instant), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             color = if (stripeConfigured) StatusPaid.copy(alpha = 0.18f) else StatusPending.copy(alpha = 0.18f),
                                             shape = RoundedCornerShape(4.dp)
                                         ) {
                                             Text(
-                                                text = if (stripeConfigured) "LIVE API" else "KEY NEEDED",
+                                                text = if (stripeConfigured) stringResource(R.string.payout_badge_live_api) else stringResource(R.string.payout_badge_key_needed),
                                                 color = if (stripeConfigured) StatusPaid else StatusPending,
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.Black,
@@ -1402,7 +1410,7 @@ fun RequestPayoutDialog(
                                 Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Stripe Standard SEPA", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(stringResource(R.string.payout_speed_stripe_standard), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("POST /v1/payouts (method=standard • 1-2 days)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1440,14 +1448,14 @@ fun RequestPayoutDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("ING Bank Direct SEPA", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(stringResource(R.string.payout_speed_ing), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             color = if (ingConfigured) StatusPaid.copy(alpha = 0.18f) else StatusPending.copy(alpha = 0.18f),
                                             shape = RoundedCornerShape(4.dp)
                                         ) {
                                             Text(
-                                                text = if (ingConfigured) "ING API" else "KEY NEEDED",
+                                                text = if (ingConfigured) stringResource(R.string.payout_badge_ing_api) else stringResource(R.string.payout_badge_key_needed),
                                                 color = if (ingConfigured) StatusPaid else StatusPending,
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.Black,
@@ -1490,8 +1498,8 @@ fun RequestPayoutDialog(
                                 Icon(Icons.Default.Bolt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Wero Instant Wire (EPI)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    Text("Real-time (< 5s) direct to ING bank account", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.payout_speed_wero), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(stringResource(R.string.payout_speed_wero_sub), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text("€0.00", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusPaid)
@@ -1523,8 +1531,8 @@ fun RequestPayoutDialog(
                                 Icon(Icons.Default.Bolt, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Instant SEPA (SCT Inst)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    Text("Settlement within minutes", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.payout_speed_sct_inst), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(stringResource(R.string.payout_speed_sct_inst_sub), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text("€0.00", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusPaid)
@@ -1556,8 +1564,8 @@ fun RequestPayoutDialog(
                                 Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Standard SEPA Bankwire", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    Text("1-2 business days clearing", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.payout_speed_standard), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(stringResource(R.string.payout_speed_standard_sub), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text("€0.00", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusPaid)
@@ -1572,7 +1580,7 @@ fun RequestPayoutDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Destination: $beneficiaryBank",
+                            text = stringResource(R.string.payout_destination_label, beneficiaryBank),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp
                         )
@@ -1582,7 +1590,7 @@ fun RequestPayoutDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "BIC: $beneficiaryBic • ${if (isStripeSpeed) "Stripe Connected External Bank" else "Wero / EPI Active"}",
+                            text = "BIC: $beneficiaryBic • ${if (isStripeSpeed) stringResource(R.string.payout_destination_rail_stripe) else stringResource(R.string.payout_destination_rail_wero)}",
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                         )
@@ -1592,7 +1600,7 @@ fun RequestPayoutDialog(
                 OutlinedTextField(
                     value = referenceText,
                     onValueChange = { referenceText = it },
-                    label = { Text("Reference Note") },
+                    label = { Text(stringResource(R.string.payout_ref_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1609,10 +1617,10 @@ fun RequestPayoutDialog(
             ) {
                 Text(
                     text = when (selectedSpeed) {
-                        PayoutSpeed.STRIPE_INSTANT, PayoutSpeed.STRIPE_STANDARD -> "Transfer via Stripe"
-                        PayoutSpeed.ING_SEPA_INSTANT -> "Transfer via ING"
-                        PayoutSpeed.WERO_INSTANT -> "Transfer via Wero"
-                        else -> "Confirm Transfer"
+                        PayoutSpeed.STRIPE_INSTANT, PayoutSpeed.STRIPE_STANDARD -> stringResource(R.string.payout_confirm_stripe)
+                        PayoutSpeed.ING_SEPA_INSTANT -> stringResource(R.string.payout_confirm_ing)
+                        PayoutSpeed.WERO_INSTANT -> stringResource(R.string.payout_confirm_wero)
+                        else -> stringResource(R.string.payout_confirm_default)
                     },
                     color = Color.White,
                     fontWeight = FontWeight.Bold
@@ -1621,7 +1629,7 @@ fun RequestPayoutDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -1650,7 +1658,7 @@ fun PayoutDetailDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Payout Receipt", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(stringResource(R.string.payout_receipt_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("ID: #${payout.id}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
@@ -1689,7 +1697,7 @@ fun PayoutDetailDialog(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Disbursed Amount",
+                            text = stringResource(R.string.payout_receipt_disbursed),
                             color = Color.White.copy(alpha = 0.7f),
                             fontSize = 11.sp
                         )
@@ -1705,7 +1713,7 @@ fun PayoutDetailDialog(
                             Icon(Icons.Default.Bolt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "${payout.speed.label} • Zero Fee (€0.00)",
+                                text = stringResource(R.string.payout_receipt_zero_fee, payout.speed.label),
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 11.sp
                             )
@@ -1720,11 +1728,11 @@ fun PayoutDetailDialog(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Beneficiary:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.payout_receipt_beneficiary), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(payout.ownerName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Destination Bank:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.payout_receipt_bank), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(payout.destinationBank, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1736,34 +1744,34 @@ fun PayoutDetailDialog(
                             Text(payout.destinationBic, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Initiated Date:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.payout_receipt_initiated), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Formatters.formatDate(payout.initiatedAt), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (payout.completedAt != null) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Completed Date:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.payout_receipt_completed), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(Formatters.formatDate(payout.completedAt), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Reference:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.payout_receipt_reference), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(payout.reference, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (!payout.stripePayoutId.isNullOrBlank()) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Stripe Payout ID:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.payout_receipt_stripe_id), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(payout.stripePayoutId, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = OceanBlue)
                             }
                         }
                         if (!payout.stripeBalanceTxId.isNullOrBlank()) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Stripe Balance Tx:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.payout_receipt_stripe_tx), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(payout.stripeBalanceTxId, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         if (!payout.ingTransactionId.isNullOrBlank()) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("ING Payment ID:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.payout_receipt_ing_id), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(payout.ingTransactionId, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentGold)
                             }
                         }
@@ -1778,7 +1786,7 @@ fun PayoutDetailDialog(
                         onClick = onCancelPayout,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusOverdue)
                     ) {
-                        Text("Cancel Payout")
+                        Text(stringResource(R.string.payout_cancel_action))
                     }
                 }
 
@@ -1787,18 +1795,18 @@ fun PayoutDetailDialog(
                         clipboardManager.setText(
                             AnnotatedString("Payout ID: ${payout.id}\nAmount: €${payout.amount}\nBeneficiary: ${payout.ownerName}\nBank: ${payout.destinationBank}\nIBAN: ${payout.destinationIban}\nMethod: ${payout.speed.label}\nRef: ${payout.reference}")
                         )
-                        Toast.makeText(context, "Receipt copied to clipboard", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.payout_receipt_copied_toast), Toast.LENGTH_SHORT).show()
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OceanBlue)
                 ) {
-                    Text("Copy Receipt")
+                    Text(stringResource(R.string.payout_copy_receipt))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.action_close))
             }
         }
     )
@@ -1849,13 +1857,13 @@ fun RevenueFundsBreakdownCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Revenue Settlement & Balances",
+                            text = stringResource(R.string.payout_rev_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Calculated from Order status & payment history",
+                            text = stringResource(R.string.payout_rev_subtitle),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1878,7 +1886,7 @@ fun RevenueFundsBreakdownCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "LIVE AUDIT",
+                            text = stringResource(R.string.payout_rev_live_audit),
                             color = StatusPaid,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -1907,7 +1915,7 @@ fun RevenueFundsBreakdownCard(
                     ) {
                         Column {
                             Text(
-                                text = "Total Gross Revenue Generated",
+                                text = stringResource(R.string.payout_rev_gross_label),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1924,7 +1932,7 @@ fun RevenueFundsBreakdownCard(
                             color = OceanBlue.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = "${metrics.clearanceRatePercent}% Cleared",
+                                text = stringResource(R.string.payout_rev_cleared_pct, metrics.clearanceRatePercent),
                                 color = OceanBlue,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
@@ -1966,7 +1974,7 @@ fun RevenueFundsBreakdownCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Cleared & Ready: €%,.2f".format(Locale.GERMANY, metrics.availableBalance),
+                                text = stringResource(R.string.payout_rev_cleared_ready, Formatters.formatCurrency(metrics.availableBalance, metrics.currency)),
                                 fontSize = 10.sp,
                                 color = StatusPaid,
                                 fontWeight = FontWeight.SemiBold
@@ -1982,7 +1990,7 @@ fun RevenueFundsBreakdownCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Pending Settlement: €%,.2f".format(Locale.GERMANY, metrics.pendingFundsBalance),
+                                text = stringResource(R.string.payout_rev_pending_settle, Formatters.formatCurrency(metrics.pendingFundsBalance, metrics.currency)),
                                 fontSize = 10.sp,
                                 color = StatusPending,
                                 fontWeight = FontWeight.SemiBold
@@ -2028,7 +2036,7 @@ fun RevenueFundsBreakdownCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "CLEARED FUNDS",
+                                text = stringResource(R.string.payout_rev_cleared_title),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusPaid
@@ -2045,7 +2053,7 @@ fun RevenueFundsBreakdownCard(
                         )
 
                         Text(
-                            text = "Immediately withdrawable",
+                            text = stringResource(R.string.payout_rev_withdrawable),
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2055,12 +2063,12 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = "• Store Orders: €%,.2f".format(Locale.GERMANY, metrics.clearedOrdersAmount),
+                            text = stringResource(R.string.payout_rev_store_orders, Formatters.formatCurrency(metrics.clearedOrdersAmount, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "  (${metrics.clearedOrdersCount} paid/completed)",
+                            text = stringResource(R.string.payout_rev_paid_completed, metrics.clearedOrdersCount),
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2068,7 +2076,7 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "• Paid Invoices: €%,.2f".format(Locale.GERMANY, metrics.clearedInvoicesAmount),
+                            text = stringResource(R.string.payout_rev_paid_invoices, Formatters.formatCurrency(metrics.clearedInvoicesAmount, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -2076,7 +2084,7 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "• Lifetime Draws: -€%,.2f".format(Locale.GERMANY, metrics.totalPaidOutLifetime),
+                            text = stringResource(R.string.payout_rev_lifetime_draws, Formatters.formatCurrency(metrics.totalPaidOutLifetime, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2112,7 +2120,7 @@ fun RevenueFundsBreakdownCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "PENDING CLEARANCE",
+                                text = stringResource(R.string.payout_rev_pending_title),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusPending
@@ -2129,7 +2137,7 @@ fun RevenueFundsBreakdownCard(
                         )
 
                         Text(
-                            text = "Awaiting gateway clearing",
+                            text = stringResource(R.string.payout_rev_awaiting_gateway),
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2139,12 +2147,12 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = "• Pending Orders: €%,.2f".format(Locale.GERMANY, metrics.pendingOrdersAmount),
+                            text = stringResource(R.string.payout_rev_pending_orders, Formatters.formatCurrency(metrics.pendingOrdersAmount, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "  (${metrics.pendingOrdersCount} awaiting clearance)",
+                            text = stringResource(R.string.payout_rev_awaiting_clearance, metrics.pendingOrdersCount),
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2152,7 +2160,7 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "• Open Invoices: €%,.2f".format(Locale.GERMANY, metrics.pendingInvoicesAmount),
+                            text = stringResource(R.string.payout_rev_open_invoices, Formatters.formatCurrency(metrics.pendingInvoicesAmount, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -2160,7 +2168,7 @@ fun RevenueFundsBreakdownCard(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "• In-Transit Draws: €%,.2f".format(Locale.GERMANY, metrics.pendingPayoutsAmount),
+                            text = stringResource(R.string.payout_rev_in_transit_draws, Formatters.formatCurrency(metrics.pendingPayoutsAmount, metrics.currency)),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2222,7 +2230,7 @@ fun OrderSettlementLedgerCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Store Orders Settlement Ledger",
+                        text = stringResource(R.string.payout_orders_ledger_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -2233,7 +2241,7 @@ fun OrderSettlementLedgerCard(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "${orders.size} Total Orders",
+                        text = stringResource(R.string.payout_orders_total_count, orders.size),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2252,7 +2260,7 @@ fun OrderSettlementLedgerCard(
                 FilterChip(
                     selected = selectedTab == "ALL",
                     onClick = { selectedTab = "ALL" },
-                    label = { Text("All (${orders.size})", fontSize = 11.sp) },
+                    label = { Text(stringResource(R.string.payout_orders_all, orders.size), fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = OceanBlue.copy(alpha = 0.15f),
                         selectedLabelColor = OceanBlue
@@ -2262,7 +2270,7 @@ fun OrderSettlementLedgerCard(
                 FilterChip(
                     selected = selectedTab == "CLEARED",
                     onClick = { selectedTab = "CLEARED" },
-                    label = { Text("Cleared (${clearedOrders.size})", fontSize = 11.sp) },
+                    label = { Text(stringResource(R.string.payout_orders_cleared, clearedOrders.size), fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = StatusPaid.copy(alpha = 0.15f),
                         selectedLabelColor = StatusPaid
@@ -2272,7 +2280,7 @@ fun OrderSettlementLedgerCard(
                 FilterChip(
                     selected = selectedTab == "PENDING",
                     onClick = { selectedTab = "PENDING" },
-                    label = { Text("Pending (${pendingOrders.size})", fontSize = 11.sp) },
+                    label = { Text(stringResource(R.string.payout_orders_pending, pendingOrders.size), fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = StatusPending.copy(alpha = 0.15f),
                         selectedLabelColor = StatusPending
@@ -2290,7 +2298,7 @@ fun OrderSettlementLedgerCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No store orders in this clearance category.",
+                        text = stringResource(R.string.payout_orders_empty),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)
@@ -2346,7 +2354,7 @@ fun OrderSettlementLedgerCard(
                                                 color = if (isCleared) StatusPaid.copy(alpha = 0.15f) else StatusPending.copy(alpha = 0.15f)
                                             ) {
                                                 Text(
-                                                    text = if (isCleared) "CLEARED" else "PENDING",
+                                                    text = if (isCleared) stringResource(R.string.payout_order_cleared_badge) else stringResource(R.string.payout_order_pending_badge),
                                                     fontSize = 8.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isCleared) StatusPaid else StatusPending,
@@ -2356,13 +2364,13 @@ fun OrderSettlementLedgerCard(
                                         }
 
                                         Text(
-                                            text = if (order.customerName.isNotBlank()) order.customerName else "Client: ${order.clientID}",
+                                            text = if (order.customerName.isNotBlank()) order.customerName else stringResource(R.string.payout_order_client_fallback, order.clientID),
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
 
                                         Text(
-                                            text = "${order.productIDs.size} items • ${Formatters.formatRelativeTime(order.timestamp)}",
+                                            text = stringResource(R.string.payout_order_items_time, order.productIDs.size, Formatters.formatRelativeTime(order.timestamp)),
                                             fontSize = 9.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                         )

@@ -260,5 +260,31 @@ interface BotOrderDao {
 
     @Query("DELETE FROM bot_orders WHERE mode = :mode")
     suspend fun clearOrdersForMode(mode: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrders(orders: List<BotOrderEntity>)
 }
 
+@Dao
+interface BotPositionDao {
+    @Query("SELECT * FROM bot_positions ORDER BY openedAt DESC")
+    fun getAllPositions(): Flow<List<BotPositionEntity>>
+
+    @Query("SELECT * FROM bot_positions ORDER BY openedAt DESC")
+    suspend fun getAllPositionsOnce(): List<BotPositionEntity>
+
+    @Query("SELECT * FROM bot_positions WHERE id = :id LIMIT 1")
+    suspend fun getPositionById(id: String): BotPositionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPosition(position: BotPositionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPositions(positions: List<BotPositionEntity>)
+
+    @Update
+    suspend fun updatePosition(position: BotPositionEntity)
+
+    @Query("DELETE FROM bot_positions WHERE mode = :mode")
+    suspend fun clearPositionsForMode(mode: String)
+}

@@ -80,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,7 @@ import com.example.ui.theme.NavyDark
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPending
+import com.oistars.billings.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,14 +147,14 @@ fun StoreCatalogScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Product Catalog (${products.size})", fontWeight = FontWeight.SemiBold) },
+                    text = { Text(stringResource(R.string.store_tab_catalog, products.size), fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("tab_store_catalog")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Order History (${orders.size})", fontWeight = FontWeight.SemiBold) },
+                    text = { Text(stringResource(R.string.store_tab_orders, orders.size), fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("tab_store_orders")
                 )
@@ -176,12 +178,12 @@ fun StoreCatalogScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search services & products...", fontSize = 13.sp) },
+                            placeholder = { Text(stringResource(R.string.store_search_placeholder), fontSize = 13.sp) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.store_clear_cd), modifier = Modifier.size(16.dp))
                                     }
                                 }
                             },
@@ -214,7 +216,7 @@ fun StoreCatalogScreen(
                                         }
                                     }
                                 }) {
-                                    Icon(Icons.Default.ShoppingCart, contentDescription = "Cart", tint = OceanBlue, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.ShoppingCart, contentDescription = stringResource(R.string.store_cart_cd), tint = OceanBlue, modifier = Modifier.size(20.dp))
                                 }
                                 Text(
                                     text = Formatters.formatCurrency(cart.totalAmount),
@@ -237,7 +239,7 @@ fun StoreCatalogScreen(
                             FilterChip(
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
-                                label = { Text(category, fontSize = 12.sp) },
+                                label = { Text(if (category == "All") stringResource(R.string.store_filter_all) else category, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = OceanBlue,
                                     selectedLabelColor = Color.White
@@ -266,7 +268,7 @@ fun StoreCatalogScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("No matching products found", fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.store_empty_products), fontWeight = FontWeight.Medium)
                             }
                         }
                     } else {
@@ -312,8 +314,8 @@ fun StoreCatalogScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.ShoppingCart, contentDescription = "Checkout")
-                    Text("Checkout (${cart.itemCount})", fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.ShoppingCart, contentDescription = stringResource(R.string.store_checkout_cd))
+                    Text(stringResource(R.string.store_checkout_fab, cart.itemCount), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -398,7 +400,7 @@ fun ProductCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "excl. 21% VAT",
+                        text = stringResource(R.string.store_excl_vat),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -431,7 +433,7 @@ fun ProductCard(
                     ) {}
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (product.stockQuantity > 0) "${product.stockQuantity} in stock" else "On Demand",
+                        text = if (product.stockQuantity > 0) stringResource(R.string.store_in_stock, product.stockQuantity) else stringResource(R.string.store_on_demand),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -451,7 +453,7 @@ fun ProductCard(
                                     .minimumInteractiveComponentSize()
                                     .testTag("btn_minus_${product.id}")
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp), tint = OceanBlue)
+                                Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.store_decrease_cd), modifier = Modifier.size(16.dp), tint = OceanBlue)
                             }
                             Text(
                                 text = "$inCartCount",
@@ -466,7 +468,7 @@ fun ProductCard(
                                     .minimumInteractiveComponentSize()
                                     .testTag("btn_plus_${product.id}")
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp), tint = OceanBlue)
+                                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.store_increase_cd), modifier = Modifier.size(16.dp), tint = OceanBlue)
                             }
                         }
                     }
@@ -483,7 +485,7 @@ fun ProductCard(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add to Cart", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.store_add_to_cart), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -534,12 +536,12 @@ fun CartCheckoutBottomSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = OceanBlue)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Your Cart (${cart.itemCount})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(stringResource(R.string.store_your_cart, cart.itemCount), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
 
                 if (cart.items.isNotEmpty()) {
                     TextButton(onClick = onClearCart) {
-                        Text("Clear All", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        Text(stringResource(R.string.store_clear_all), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
                 }
             }
@@ -553,7 +555,7 @@ fun CartCheckoutBottomSheet(
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Your cart is empty", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.store_cart_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 // Cart Items List
@@ -577,7 +579,7 @@ fun CartCheckoutBottomSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.productName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(
-                                        "${Formatters.formatCurrency(item.priceAtTime)} each",
+                                        stringResource(R.string.store_each_price, Formatters.formatCurrency(item.priceAtTime)),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -607,7 +609,7 @@ fun CartCheckoutBottomSheet(
                                         onClick = { onRemoveItem(item.productId) },
                                         modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.store_remove_cd), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -627,13 +629,13 @@ fun CartCheckoutBottomSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.LocalShipping, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Delivery & Invoice Recipient", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(stringResource(R.string.store_delivery_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedTextField(
                             value = customerName,
                             onValueChange = { customerName = it },
-                            label = { Text("Customer Name", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.store_customer_name), fontSize = 11.sp) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -641,7 +643,7 @@ fun CartCheckoutBottomSheet(
                         OutlinedTextField(
                             value = customerEmail,
                             onValueChange = { customerEmail = it },
-                            label = { Text("Customer Email", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.store_customer_email), fontSize = 11.sp) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -649,7 +651,7 @@ fun CartCheckoutBottomSheet(
                         OutlinedTextField(
                             value = shippingAddress,
                             onValueChange = { shippingAddress = it },
-                            label = { Text("Shipping / Registered Address", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.store_shipping_address), fontSize = 11.sp) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -665,16 +667,16 @@ fun CartCheckoutBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Subtotal", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.store_subtotal), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(Formatters.formatCurrency(subtotal), fontSize = 12.sp)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("EU VAT (21%)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.store_eu_vat), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(Formatters.formatCurrency(vatAmount), fontSize = 12.sp)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total Payable", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(stringResource(R.string.store_total_payable), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
                             Formatters.formatCurrency(grandTotal),
                             fontWeight = FontWeight.ExtraBold,
@@ -708,19 +710,19 @@ fun CartCheckoutBottomSheet(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.Stars,
-                                    contentDescription = "Loyalty points",
+                                    contentDescription = stringResource(R.string.store_loyalty_cd),
                                     tint = AccentGold,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Loyalty Points Earned",
+                                    text = stringResource(R.string.store_loyalty_earned),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp
                                 )
                             }
                             Text(
-                                text = "+$earnedLoyaltyPoints pts",
+                                text = stringResource(R.string.store_loyalty_pts, earnedLoyaltyPoints),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 13.sp,
                                 color = OceanBlue
@@ -742,15 +744,15 @@ fun CartCheckoutBottomSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "10 pts per €1 subtotal",
+                                text = stringResource(R.string.store_loyalty_rate),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = if (pointsToReward == 0) {
-                                    "$loyaltyGoalPoints+ pts reached • Reward unlocked"
+                                    stringResource(R.string.store_loyalty_unlocked, loyaltyGoalPoints)
                                 } else {
-                                    "$pointsToReward pts to €5 reward"
+                                    stringResource(R.string.store_loyalty_remaining, pointsToReward)
                                 },
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -791,13 +793,13 @@ fun CartCheckoutBottomSheet(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Stripe PaymentSheet (${stripePublishableState.modeLabel})",
+                                    text = stringResource(R.string.store_stripe_sheet, stripePublishableState.modeLabel),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp
                                 )
                                 Text(
                                     text = if (stripePublishableState.isPublishableConfigured) {
-                                        "Key ${stripePublishableState.maskedPublishableKey} • Card, Wallet, iDEAL"
+                                        stringResource(R.string.store_stripe_key_ready, stripePublishableState.maskedPublishableKey)
                                     } else {
                                         stripePublishableState.statusMessage
                                     },
@@ -831,12 +833,12 @@ fun CartCheckoutBottomSheet(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Preparing Stripe Sheet...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(stringResource(R.string.store_stripe_preparing), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         } else {
                             Icon(Icons.Default.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                "Pay ${Formatters.formatCurrency(grandTotal)} with Stripe",
+                                stringResource(R.string.store_pay_stripe, Formatters.formatCurrency(grandTotal)),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -858,7 +860,7 @@ fun CartCheckoutBottomSheet(
                         Icon(Icons.Default.FlashOn, contentDescription = null, tint = StatusPaid, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            "Complete Direct SEPA / Wero Order (${Formatters.formatCurrency(grandTotal)})",
+                            stringResource(R.string.store_complete_sepa_wero, Formatters.formatCurrency(grandTotal)),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = StatusPaid
@@ -877,7 +879,7 @@ fun CartCheckoutBottomSheet(
                         Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            "Complete Order & Generate Invoice (${Formatters.formatCurrency(grandTotal)})",
+                            stringResource(R.string.store_complete_order_invoice, Formatters.formatCurrency(grandTotal)),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -910,9 +912,9 @@ fun OrdersHistoryList(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("No orders placed yet", fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.store_orders_empty_title), fontWeight = FontWeight.Medium)
                 Text(
-                    "Browse the catalog and complete a checkout to see orders and auto-generated invoices here.",
+                    stringResource(R.string.store_orders_empty_sub),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -1007,7 +1009,7 @@ fun OrdersHistoryList(
                                         Icon(Icons.Default.Receipt, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(12.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            "Invoice: ${order.invoiceId}",
+                                            stringResource(R.string.store_order_invoice_badge, order.invoiceId),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = OceanBlue
@@ -1019,7 +1021,7 @@ fun OrdersHistoryList(
                             }
 
                             Text(
-                                text = "Total: ${Formatters.formatCurrency(order.totalAmount)}",
+                                text = stringResource(R.string.store_order_total, Formatters.formatCurrency(order.totalAmount)),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.primary

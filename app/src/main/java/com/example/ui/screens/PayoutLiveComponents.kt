@@ -40,10 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oistars.billings.R
 import com.example.data.service.IngLiveAccountState
 import com.example.data.service.PayoutGatewayStatus
 import com.example.data.service.SettlementWebhookEvent
@@ -94,7 +96,7 @@ fun LivePayoutGatewayStrip(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (gatewayStatus.isConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                            contentDescription = "Live Gateway Status",
+                            contentDescription = stringResource(R.string.payout_live_gateway_cd),
                             tint = badgeColor,
                             modifier = Modifier.size(18.dp)
                         )
@@ -111,7 +113,9 @@ fun LivePayoutGatewayStrip(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (gatewayStatus.isConnected) "LIVE GATEWAY" else "RECONNECTING",
+                            text = stringResource(
+                                if (gatewayStatus.isConnected) R.string.payout_live_gateway else R.string.payout_live_reconnecting
+                            ),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = badgeColor,
@@ -169,7 +173,11 @@ fun LivePayoutGatewayStrip(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${gatewayStatus.statusMessage} • Synced ${Formatters.formatRelativeTime(gatewayStatus.lastSyncedAt)}",
+                        text = stringResource(
+                            R.string.payout_live_synced,
+                            gatewayStatus.statusMessage,
+                            Formatters.formatRelativeTime(gatewayStatus.lastSyncedAt)
+                        ),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -194,7 +202,7 @@ fun LivePayoutGatewayStrip(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh Live Stripe & Gateway",
+                        contentDescription = stringResource(R.string.payout_live_refresh_cd),
                         tint = OceanBlue
                     )
                 }
@@ -218,12 +226,12 @@ fun LiveStripeConnectCard(
         else -> OceanBlue
     }
     val modeBadgeText = when {
-        stripeState.errorMessage != null -> "API ERROR"
+        stripeState.errorMessage != null -> stringResource(R.string.payout_live_badge_error)
         !stripeState.isConfigured && stripeState.publishableKeyConfigured ->
             if (stripeState.isLiveMode) "FITTRACK LIVE" else "FITTRACK READY"
-        !stripeState.isConfigured -> "KEY REQUIRED"
-        stripeState.isLiveMode -> "LIVE MODE"
-        else -> "TEST MODE"
+        !stripeState.isConfigured -> stringResource(R.string.payout_live_badge_key_req)
+        stripeState.isLiveMode -> stringResource(R.string.payout_live_badge_live)
+        else -> stringResource(R.string.payout_live_badge_test)
     }
 
     Card(
@@ -267,7 +275,7 @@ fun LiveStripeConnectCard(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Stripe Payouts & Treasury",
+                                text = stringResource(R.string.payout_live_stripe_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -282,11 +290,11 @@ fun LiveStripeConnectCard(
                             }
                         }
                         Text(
-                            text = stripeState.accountId?.let { "Account: $it" }
+                            text = stripeState.accountId?.let { stringResource(R.string.payout_live_stripe_account, it) }
                                 ?: if (stripeState.publishableKeyConfigured) {
                                     "${stripeState.destinationLabel}: ${stripeState.maskedPublishableKey}"
                                 } else {
-                                    "Authenticated Backend • Stripe EUR Rail"
+                                    stringResource(R.string.payout_live_stripe_rail)
                                 },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -322,7 +330,7 @@ fun LiveStripeConnectCard(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "STRIPE AVAILABLE",
+                                text = stringResource(R.string.payout_live_stripe_avail),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusPaid
@@ -335,7 +343,9 @@ fun LiveStripeConnectCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (stripeState.payoutsEnabled) "Payouts Enabled" else "Payouts Restricted",
+                                text = stringResource(
+                                    if (stripeState.payoutsEnabled) R.string.payout_live_stripe_enabled else R.string.payout_live_stripe_restricted
+                                ),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -349,7 +359,7 @@ fun LiveStripeConnectCard(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "STRIPE PENDING",
+                                text = stringResource(R.string.payout_live_stripe_pending),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusPending
@@ -362,7 +372,7 @@ fun LiveStripeConnectCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Schedule: ${stripeState.scheduleInterval}",
+                                text = stringResource(R.string.payout_live_stripe_schedule, stripeState.scheduleInterval),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -394,12 +404,16 @@ fun LiveStripeConnectCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
+                                val extBankLabel = stringResource(
+                                    R.string.payout_live_ext_bank,
+                                    stripeState.bankName,
+                                    stripeState.ibanLast4
+                                )
                                 Text(
-                                    text = buildString {
-                                        append("External Bank: ${stripeState.bankName} •••• ${stripeState.ibanLast4}")
-                                        if (!stripeState.defaultBankAccountId.isNullOrBlank()) {
-                                            append(" (${stripeState.defaultBankAccountId})")
-                                        }
+                                    text = if (!stripeState.defaultBankAccountId.isNullOrBlank()) {
+                                        "$extBankLabel (${stripeState.defaultBankAccountId})"
+                                    } else {
+                                        extBankLabel
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -426,11 +440,11 @@ fun LiveStripeConnectCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Sync,
-                                contentDescription = "Sync Stripe Balance",
+                                contentDescription = stringResource(R.string.payout_live_sync_stripe_cd),
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sync", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.payout_live_sync), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -456,19 +470,25 @@ fun LiveStripeConnectCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (stripeState.publishableKeyConfigured) {
-                                    "${stripeState.destinationLabel} Ready (${stripeState.maskedPublishableKey})"
+                                    stringResource(
+                                        R.string.payout_live_key_ready,
+                                        stripeState.destinationLabel,
+                                        stripeState.maskedPublishableKey
+                                    )
                                 } else {
-                                    "Stripe API Key Not Configured"
+                                    stringResource(R.string.payout_live_key_missing)
                                 },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = if (stripeState.publishableKeyConfigured) {
-                                    "Publishable destination active. Set STRIPE_SECRET_KEY on Cloud Functions backend (and sign in with Firebase) to load live EUR balances and dispatch payouts."
-                                } else {
-                                    "Set STRIPE_FITTRACK_BILLING in Secrets and configure STRIPE_SECRET_KEY on the authenticated Cloud Functions backend to load live Stripe balances and payouts."
-                                },
+                                text = stringResource(
+                                    if (stripeState.publishableKeyConfigured) {
+                                        R.string.payout_live_key_ready_desc
+                                    } else {
+                                        R.string.payout_live_key_missing_desc
+                                    }
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 15.sp
@@ -496,10 +516,10 @@ fun LiveIngBankConnectCard(
         else -> StatusPaid
     }
     val modeBadgeText = when {
-        !ingState.isConfigured -> "KEY REQUIRED"
-        ingState.errorMessage != null -> "API ERROR"
-        ingState.isSandbox -> "SANDBOX"
-        else -> "LIVE API"
+        !ingState.isConfigured -> stringResource(R.string.payout_live_badge_key_req)
+        ingState.errorMessage != null -> stringResource(R.string.payout_live_badge_error)
+        ingState.isSandbox -> stringResource(R.string.payout_live_badge_sandbox)
+        else -> stringResource(R.string.payout_live_badge_live_api)
     }
 
     Card(
@@ -543,7 +563,7 @@ fun LiveIngBankConnectCard(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "ING Bank Open Banking API",
+                                text = stringResource(R.string.payout_live_ing_title),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -593,7 +613,7 @@ fun LiveIngBankConnectCard(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "ING AVAILABLE",
+                                text = stringResource(R.string.payout_live_ing_avail),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusPaid
@@ -606,7 +626,7 @@ fun LiveIngBankConnectCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Instant SEPA Ready",
+                                text = stringResource(R.string.payout_live_ing_sepa_ready),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -620,7 +640,7 @@ fun LiveIngBankConnectCard(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "ING BOOKED (CLBD)",
+                                text = stringResource(R.string.payout_live_ing_booked),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = OceanBlue
@@ -633,7 +653,7 @@ fun LiveIngBankConnectCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${ingState.accountsCount} linked IBAN",
+                                text = stringResource(R.string.payout_live_ing_linked, ingState.accountsCount),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -655,7 +675,7 @@ fun LiveIngBankConnectCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = ingState.accountId?.let { "ING Resource: $it" } ?: "OAuth2 + AIS v3 + PIS SEPA",
+                                text = ingState.accountId?.let { stringResource(R.string.payout_live_ing_resource, it) } ?: "OAuth2 + AIS v3 + PIS SEPA",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -684,7 +704,7 @@ fun LiveIngBankConnectCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sync ING", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.payout_live_sync_ing), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -710,11 +730,13 @@ fun LiveIngBankConnectCard(
                         Column(modifier = Modifier.weight(1f)) {
                             val isMtlsMessage = ingState.statusMessage.contains("mTLS", ignoreCase = true)
                             Text(
-                                text = if (isMtlsMessage) {
-                                    "ING Bank mTLS Certificate Required"
-                                } else {
-                                    "ING Bank API Credentials Not Configured"
-                                },
+                                text = stringResource(
+                                    if (isMtlsMessage) {
+                                        R.string.payout_live_ing_mtls
+                                    } else {
+                                        R.string.payout_live_ing_creds_missing
+                                    }
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
@@ -722,7 +744,7 @@ fun LiveIngBankConnectCard(
                                 text = if (isMtlsMessage) {
                                     ingState.statusMessage
                                 } else {
-                                    "Configure ING_CLIENT_ID, ING_CLIENT_SECRET, and mTLS PEM certificates on the authenticated Cloud Functions backend to read live ING NL43 balances and initiate direct SEPA transfers."
+                                    stringResource(R.string.payout_live_ing_creds_desc)
                                 },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -778,12 +800,12 @@ fun LiveSettlementWebhookFeedCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Live Stripe & Wero Webhook Stream",
+                            text = stringResource(R.string.payout_live_webhooks_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Real-time payout events synced via Cloud Firestore",
+                            text = stringResource(R.string.payout_live_webhooks_sub),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -795,7 +817,7 @@ fun LiveSettlementWebhookFeedCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "${webhooks.size} events",
+                        text = stringResource(R.string.payout_live_webhooks_count, webhooks.size),
                         color = StatusPaid,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -806,7 +828,7 @@ fun LiveSettlementWebhookFeedCard(
 
             if (webhooks.isEmpty()) {
                 Text(
-                    text = "Listening for live Stripe payout.* & Wero EPI callbacks...",
+                    text = stringResource(R.string.payout_live_webhooks_empty),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

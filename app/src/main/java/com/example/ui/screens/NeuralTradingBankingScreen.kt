@@ -53,9 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BotConfigEntity
 import com.example.data.local.BotOrderEntity
+import com.example.data.local.BotPositionEntity
 import com.example.data.local.WalletEntity
 import com.example.data.service.KycState
+import com.example.data.service.KycSubmissionRequest
 import com.example.data.service.LiveReadinessSnapshot
+import com.example.data.service.MarketPricesSnapshot
+import com.example.data.service.NeuralPnlSummary
+import com.example.data.service.StrategyPreset
 import com.example.data.service.TradingMode
 import com.example.data.service.WiseCorridor
 import com.example.ui.theme.NavyDark
@@ -72,6 +77,10 @@ fun NeuralTradingBankingScreen(
     config: BotConfigEntity,
     wallets: List<WalletEntity>,
     orders: List<BotOrderEntity>,
+    positions: List<BotPositionEntity>,
+    pnlSummary: NeuralPnlSummary,
+    marketPrices: MarketPricesSnapshot,
+    isRefreshingPrices: Boolean,
     liveReadiness: LiveReadinessSnapshot,
     isRunningCycle: Boolean,
     statusMessage: String?,
@@ -80,9 +89,15 @@ fun NeuralTradingBankingScreen(
     onUpdateConfig: (BotConfigEntity) -> Unit,
     onKillSwitch: (Boolean) -> Unit,
     onRunCycle: () -> Unit,
+    onClosePosition: (BotPositionEntity) -> Unit,
+    onRefreshPrices: () -> Unit,
+    onConvertFx: (fromCurrency: String, toCurrency: String, amount: Double) -> Unit,
+    onSubmitKyc: (KycSubmissionRequest) -> Unit,
     onFundWallet: (currency: String, amount: Double) -> Unit,
     onSendWisePayout: (corridor: WiseCorridor, amount: Double, recipientId: String) -> Unit,
-    onResetPaperWallets: () -> Unit
+    onResetPaperWallets: () -> Unit,
+    onApplyPreset: (StrategyPreset) -> Unit = {},
+    onCheckSlTp: () -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -123,7 +138,7 @@ fun NeuralTradingBankingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.neural_back_cd)
                         )
                     }
                 },
@@ -186,11 +201,37 @@ fun NeuralTradingBankingScreen(
                 }
             }
 
+            // Compact Portfolio P&L Curve + Daily Loss Cap + Live Price Feed
+            NeuralPnlChartCard(
+                mode = activeMode,
+                config = config,
+                pnlSummary = pnlSummary,
+                marketPrices = marketPrices,
+                isRefreshingPrices = isRefreshingPrices,
+                onRefreshPrices = onRefreshPrices
+            )
+
             // Multi-currency wallets isolated by active mode
             WalletStripSection(
                 mode = activeMode,
                 wallets = modeWallets,
                 onResetPaperWallets = onResetPaperWallets
+            )
+
+            // Atomic Wallet FX Conversion
+            WalletFxConversionCard(
+                mode = activeMode,
+                marketPrices = marketPrices,
+                onConvertFx = onConvertFx
+            )
+
+            // Open Positions with Live Mark-to-Market P&L
+            OpenPositionsSection(
+                mode = activeMode,
+                positions = positions,
+                marketPrices = marketPrices,
+                onClosePosition = onClosePosition,
+                onCheckSlTp = onCheckSlTp
             )
 
             // Neural Bot Control Card
@@ -199,12 +240,20 @@ fun NeuralTradingBankingScreen(
                 isRunningCycle = isRunningCycle,
                 onUpdateConfig = onUpdateConfig,
                 onKillSwitch = onKillSwitch,
-                onRunCycle = onRunCycle
+                onRunCycle = onRunCycle,
+                onApplyPreset = onApplyPreset
+            )
+
+            // Honest KYC Onboarding & Status Tracking
+            KycOnboardingCard(
+                config = config,
+                onSubmitKyc = onSubmitKyc
             )
 
             // Global Funding & Wise Cross-Border Payout Cards
             GlobalFundingAndWiseCards(
                 mode = activeMode,
+                marketPrices = marketPrices,
                 onFundWallet = onFundWallet,
                 onSendWisePayout = onSendWisePayout
             )
@@ -212,7 +261,8 @@ fun NeuralTradingBankingScreen(
             // Mode-scoped Order History
             BotOrdersHistorySection(
                 mode = activeMode,
-                orders = modeOrders
+                orders = modeOrders,
+                positions = positions
             )
         }
     }
@@ -389,7 +439,7 @@ private fun ModeIsolationHeroCard(
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusPaid, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "All LIVE prerequisites green",
+                        text = stringResource(R.string.neural_live_all_green),
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall
                     )

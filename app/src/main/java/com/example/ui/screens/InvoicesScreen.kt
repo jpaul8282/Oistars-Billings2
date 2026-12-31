@@ -232,6 +232,7 @@ fun InvoicesScreen(
                 currency = businessProfile.currency,
                 defaultVatRate = businessProfile.defaultVatRate,
                 searchQuery = searchQuery,
+                businessProfile = businessProfile,
                 onSaveExpense = onSaveExpense,
                 onDeleteExpense = onDeleteExpense,
                 modifier = Modifier.weight(1f)
