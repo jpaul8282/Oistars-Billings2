@@ -1238,6 +1238,85 @@ fun MainBillingApp(
                             }
                         },
                         onOpenNeuralBot = { showNeuralBotStudio = true },
+                        onSaveStripePayoutDestination = { email, company, country, ibanVal, bank, curr ->
+                            viewModel.saveStripePayoutDestination(email, company, country, ibanVal, bank, curr)
+                        },
+                        onStartStripeOnboarding = { email, company, country ->
+                            viewModel.startStripeOnboarding(
+                                ownerEmail = email,
+                                companyName = company,
+                                country = country,
+                                onOpenUrl = { url ->
+                                    if (com.example.data.service.StripeHelpers.isValidStripeHostedUrl(url)) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(url)
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                onError = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                }
+                            )
+                        },
+                        onSaveStripeIban = { ibanVal, curr, country, holder, holderType ->
+                            viewModel.saveStripeBankIban(
+                                iban = ibanVal,
+                                currency = curr,
+                                country = country,
+                                accountHolderName = holder,
+                                accountHolderType = holderType,
+                                onSuccess = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                },
+                                onError = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                }
+                            )
+                        },
+                        onOpenExpressDashboard = {
+                            viewModel.openStripeExpressDashboard(
+                                onOpenUrl = { url ->
+                                    if (com.example.data.service.StripeHelpers.isValidStripeHostedUrl(url)) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(url)
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                onError = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                }
+                            )
+                        },
+                        onRemoveOldStripeConnection = { nextEmail ->
+                            viewModel.removeOldStripeConnection(nextEmail) { msg ->
+                                aegisManager.appendAuditBlock(
+                                    userId = currentUserId,
+                                    action = "STRIPE_CONNECTION_REMOVED",
+                                    summary = "Removed old Stripe connection; next owner: $nextEmail"
+                                )
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(msg)
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }

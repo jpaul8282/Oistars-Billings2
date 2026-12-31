@@ -143,8 +143,16 @@ exports.onOrderUpdated = functions.firestore
 // =========================================================================
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
+const STRIPE_EMBEDDED_API_VERSION = "2026-03-25.dahlia";
+const STRIPE_EMBEDDED_INTEGRATION_ID = "custom_embedded_web_0001";
+const DEFAULT_STRIPE_OWNER_EMAIL = "joeyaleskantelt1@gmail.com";
+const DEFAULT_STRIPE_COMPANY_NAME = "OISTARS";
 const ALLOWED_PAYOUT_CURRENCIES = new Set(["eur"]);
+const ALLOWED_DESTINATION_CURRENCIES = new Set(["eur", "gbp", "usd", "chf", "sek", "dkk", "nok", "pln"]);
+const ALLOWED_DESTINATION_COUNTRIES = new Set(["NL", "BE", "DE", "FR", "ES", "IT", "IE", "AT", "PT", "LU", "GB", "US", "SE", "DK", "NO", "PL", "CH"]);
 const ALLOWED_DOCUMENT_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const IBAN_FORMAT_REGEX = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/;
 
 class HttpError extends Error {
   constructor(statusCode, message, code = "request_error") {
@@ -174,6 +182,49 @@ function isValidPublishableKey(key) {
 function isValidConnectAccountId(acct) {
   const trimmed = String(acct || "").trim();
   return trimmed.startsWith("acct_") && !trimmed.includes("PLACEHOLDER") ? trimmed : "";
+}
+
+function isValidEmail(email) {
+  return SIMPLE_EMAIL_REGEX.test(String(email || "").trim());
+}
+
+function isValidIbanChecksum(rawIban) {
+  const clean = String(rawIban || "").replace(/\s+/g, "").toUpperCase();
+  if (!IBAN_FORMAT_REGEX.test(clean)) return false;
+  const rearranged = clean.slice(4) + clean.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    if (ch >= "0" && ch <= "9") {
+      remainder = (remainder * 10 + Number(ch)) % 97;
+    } else if (ch >= "A" && ch <= "Z") {
+      const val = ch.charCodeAt(0) - 55;
+      remainder = (remainder * 10 + Math.floor(val / 10)) % 97;
+      remainder = (remainder * 10 + (val % 10)) % 97;
+    } else {
+      return false;
+    }
+  }
+  return remainder === 1;
+}
+
+function isValidStripeHostedUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "stripe.com" || host.endsWith(".stripe.com");
+  } catch (_) {
+    return false;
+  }
+}
+
+function isValidHttpsReturnUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    return parsed.protocol === "https:" || (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"));
+  } catch (_) {
+    return false;
+  }
 }
 
 function getEnvNumber(envObj, key, fallback) {
@@ -366,9 +417,13 @@ function createApp(deps = {}) {
   }
 
   function getServerPublishableKey() {
-    const candidates = [env.STRIPE_FITTRACK_BILLING, env.STRIPE_PUBLISHABLE_KEY];
-    const match = candidates.find((k) => isValidPublishableKey(k));
-    return match ? String(match).trim() : null;
+    const key = env.STRIPE_PUBLISHABLE_KEY;
+    return isValidPublishableKey(key) ? String(key).trim() : null;
+  }
+
+  function getServerStripeOwnerEmail() {
+    const candidate = String(env.STRIPE_OWNER_EMAIL || "").trim();
+    return isValidEmail(candidate) ? candidate : DEFAULT_STRIPE_OWNER_EMAIL;
   }
 
   function getServerIngCredentials() {
@@ -449,17 +504,24 @@ function createApp(deps = {}) {
     return uid;
   }
 
-  async function resolveAuthorizedConnectAccountId(uid) {
-    const serverConnectId = getServerConnectAccountId();
+  async function getUserStripeMeta(uid) {
     try {
       const userSnap = await db.collection("users").doc(uid).get();
-      const userConnect = userSnap.exists
-        ? isValidConnectAccountId(userSnap.data()?.stripeAccountId)
-        : "";
-      return userConnect || serverConnectId;
+      if (!userSnap.exists) return {};
+      return userSnap.data() || {};
     } catch (_) {
-      return serverConnectId;
+      return {};
     }
+  }
+
+  async function resolveAuthorizedConnectAccountId(uid) {
+    const serverConnectId = getServerConnectAccountId();
+    const meta = await getUserStripeMeta(uid);
+    if (meta.stripeDisconnected === true) {
+      return "";
+    }
+    const userConnect = isValidConnectAccountId(meta.stripeAccountId);
+    return userConnect || serverConnectId;
   }
 
   async function writePayoutAuditLog(uid, entry) {
@@ -510,12 +572,16 @@ function createApp(deps = {}) {
     params = null,
     stripeKey = "",
     connectAccountId = "",
-    idempotencyKey = ""
+    idempotencyKey = "",
+    extraHeaders = {}
   ) {
     const headers = {
-      Authorization: `Bearer ${stripeKey}`
+      Authorization: `Bearer ${stripeKey}`,
+      ...extraHeaders
     };
-    const effectiveConnectId = isValidConnectAccountId(connectAccountId) || getServerConnectAccountId();
+    const effectiveConnectId = connectAccountId === null
+      ? ""
+      : (isValidConnectAccountId(connectAccountId) || getServerConnectAccountId());
     if (effectiveConnectId) {
       headers["Stripe-Account"] = effectiveConnectId;
     }
@@ -1102,7 +1168,9 @@ function createApp(deps = {}) {
           })
         ]);
       } else if (
-        (eventType === "payment_intent.succeeded" || eventType === "checkout.session.completed") &&
+        (eventType === "payment_intent.succeeded" ||
+          eventType === "checkout.session.completed" ||
+          eventType === "checkout.session.async_payment_succeeded") &&
         obj.id
       ) {
         const amountVal =
@@ -1122,6 +1190,19 @@ function createApp(deps = {}) {
           .collection("settlement_webhooks")
           .doc(`WHK-${event.id || obj.id}`)
           .set(paymentLog, { merge: true });
+      } else if (eventType === "account.updated" && obj.id) {
+        await db
+          .collection("users")
+          .doc(userId)
+          .set(
+            {
+              stripePayoutsEnabled: Boolean(obj.payouts_enabled),
+              stripeChargesEnabled: Boolean(obj.charges_enabled),
+              stripeDetailsSubmitted: Boolean(obj.details_submitted),
+              stripeUpdatedAt: Date.now()
+            },
+            { merge: true }
+          );
       }
 
       return res.json({ received: true, type: eventType });
@@ -1274,6 +1355,12 @@ function createApp(deps = {}) {
       const publishableKey = getServerPublishableKey();
       const connectAccountId = await resolveAuthorizedConnectAccountId(uid);
 
+      const userMeta = await getUserStripeMeta(uid);
+      const isDisconnected = userMeta.stripeDisconnected === true;
+      const defaultOwnerEmail =
+        (isValidEmail(userMeta.stripeOwnerEmail) ? String(userMeta.stripeOwnerEmail).trim() : "") ||
+        getServerStripeOwnerEmail();
+
       if (!stripeKey) {
         return res.json({
           configured: false,
@@ -1281,9 +1368,32 @@ function createApp(deps = {}) {
           publishableKeyConfigured: Boolean(publishableKey),
           availableEur: 0.0,
           pendingEur: 0.0,
-          accountId: connectAccountId || null,
+          accountId: isDisconnected ? null : (connectAccountId || null),
+          accountEmail: defaultOwnerEmail,
+          companyName: userMeta.stripeCompanyName || DEFAULT_STRIPE_COMPANY_NAME,
+          disconnected: isDisconnected,
           payoutsEnabled: false,
-          message: "Stripe server secret key is not configured on backend",
+          message: isDisconnected
+            ? "Old Stripe connection removed. Connect your payout destination to continue."
+            : "Stripe server secret key is not configured on backend",
+          timestamp: Date.now()
+        });
+      }
+
+      if (isDisconnected) {
+        return res.json({
+          configured: false,
+          mode: "unconfigured",
+          publishableKeyConfigured: Boolean(publishableKey),
+          availableEur: 0.0,
+          pendingEur: 0.0,
+          accountId: null,
+          accountEmail: defaultOwnerEmail,
+          companyName: userMeta.stripeCompanyName || DEFAULT_STRIPE_COMPANY_NAME,
+          disconnected: true,
+          payoutsEnabled: false,
+          externalBanks: [],
+          message: "Old Stripe connection removed. Set up a new payout destination to resume live sync.",
           timestamp: Date.now()
         });
       }
@@ -1295,7 +1405,7 @@ function createApp(deps = {}) {
           connectAccountId ? `/accounts/${connectAccountId}` : "/account",
           null,
           stripeKey,
-          ""
+          null
         ).catch(() => null)
       ]);
 
@@ -1326,7 +1436,9 @@ function createApp(deps = {}) {
         availableEur: findEur(balance.available),
         pendingEur: findEur(balance.pending),
         accountId: account?.id || connectAccountId || null,
-        accountEmail: account?.email || null,
+        accountEmail: account?.email || defaultOwnerEmail,
+        companyName: userMeta.stripeCompanyName || DEFAULT_STRIPE_COMPANY_NAME,
+        disconnected: false,
         payoutsEnabled: Boolean(account?.payouts_enabled ?? true),
         bankName: primaryBank?.bankName || "ING Bank N.V.",
         ibanLast4: primaryBank?.last4 || "2146",
@@ -1347,6 +1459,340 @@ function createApp(deps = {}) {
       });
     }
   });
+
+  // =========================================================================
+  // EASY PAYOUT DESTINATION (STRIPE CONNECT EXPRESS + IBAN + DISCONNECT)
+  // =========================================================================
+
+  app.get("/api/stripe/payout-destination", async (req, res) => {
+    try {
+      const uid = resolveAuthorizedUserId(req, req.query?.userId);
+      const stripeKey = getServerStripeSecretKey();
+      const userMeta = await getUserStripeMeta(uid);
+      const isDisconnected = userMeta.stripeDisconnected === true;
+      const connectAccountId = isDisconnected ? "" : await resolveAuthorizedConnectAccountId(uid);
+      const ownerEmail =
+        (isValidEmail(userMeta.stripeOwnerEmail) ? String(userMeta.stripeOwnerEmail).trim() : "") ||
+        getServerStripeOwnerEmail();
+      const companyName = String(userMeta.stripeCompanyName || DEFAULT_STRIPE_COMPANY_NAME).trim();
+      const country = String(userMeta.stripePayoutCountry || "NL").toUpperCase();
+
+      if (!stripeKey || !connectAccountId) {
+        return res.json({
+          connected: false,
+          disconnected: isDisconnected,
+          accountId: null,
+          ownerEmail,
+          companyName,
+          country,
+          payoutsEnabled: false,
+          detailsSubmitted: false,
+          externalBanks: [],
+          stripeConfigured: Boolean(stripeKey),
+          message: !stripeKey
+            ? "Set STRIPE_SECRET_KEY on Cloud Functions backend to activate Stripe Connect onboarding."
+            : isDisconnected
+              ? "Previous connection removed. Start onboarding to connect your payout destination."
+              : "No connected payout account yet. Start onboarding with your owner Stripe email."
+        });
+      }
+
+      const account = await stripeRequest(
+        "GET",
+        `/accounts/${connectAccountId}`,
+        null,
+        stripeKey,
+        null
+      );
+      const extAccounts = Array.isArray(account?.external_accounts?.data)
+        ? account.external_accounts.data.filter((x) => !x.object || x.object === "bank_account")
+        : [];
+      const externalBanks = extAccounts.map((b) => ({
+        id: b.id || "",
+        bankName: b.bank_name || "",
+        last4: b.last4 || "",
+        currency: String(b.currency || "eur").toUpperCase(),
+        defaultForCurrency: Boolean(b.default_for_currency),
+        status: b.status || "verified"
+      }));
+
+      return res.json({
+        connected: true,
+        disconnected: false,
+        accountId: account?.id || connectAccountId,
+        ownerEmail: account?.email || ownerEmail,
+        companyName,
+        country: String(account?.country || country).toUpperCase(),
+        payoutsEnabled: Boolean(account?.payouts_enabled),
+        detailsSubmitted: Boolean(account?.details_submitted),
+        externalBanks,
+        stripeConfigured: true
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/stripe/payout-destination/onboarding-link", async (req, res) => {
+    try {
+      const uid = resolveAuthorizedUserId(req, req.body?.userId);
+      const stripeKey = getServerStripeSecretKey();
+      if (!stripeKey) {
+        return res.status(503).json({
+          error: "STRIPE_SECRET_KEY is not configured on backend."
+        });
+      }
+
+      const rawEmail = String(req.body?.ownerEmail || "").trim() || getServerStripeOwnerEmail();
+      if (!isValidEmail(rawEmail)) {
+        return res.status(400).json({ error: "A valid owner Stripe email address is required." });
+      }
+      const companyName = String(req.body?.companyName || DEFAULT_STRIPE_COMPANY_NAME).trim().slice(0, 120) || DEFAULT_STRIPE_COMPANY_NAME;
+      const country = String(req.body?.country || "NL").trim().toUpperCase();
+      if (!ALLOWED_DESTINATION_COUNTRIES.has(country)) {
+        return res.status(400).json({ error: `Unsupported payout country '${country}'.` });
+      }
+
+      const returnUrl = String(req.body?.returnUrl || "https://oistars.billings/payouts/return").trim();
+      const refreshUrl = String(req.body?.refreshUrl || "https://oistars.billings/payouts/refresh").trim();
+      if (!isValidHttpsReturnUrl(returnUrl) || !isValidHttpsReturnUrl(refreshUrl)) {
+        return res.status(400).json({ error: "Return and refresh URLs must use HTTPS." });
+      }
+
+      const userMeta = await getUserStripeMeta(uid);
+      let accountId = userMeta.stripeDisconnected === true
+        ? ""
+        : isValidConnectAccountId(userMeta.stripeAccountId);
+
+      if (!accountId) {
+        const idemKey = sanitizeIdempotencyKey(
+          req.get("Idempotency-Key") || `onboard_acct_${uid}_${country}_${Date.now()}`
+        );
+        const created = await stripeRequest(
+          "POST",
+          "/accounts",
+          {
+            type: "express",
+            country,
+            email: rawEmail,
+            business_type: "company",
+            "company[name]": companyName,
+            "capabilities[transfers][requested]": "true",
+            "metadata[userId]": uid,
+            "metadata[ownerEmail]": rawEmail
+          },
+          stripeKey,
+          null,
+          idemKey
+        );
+        accountId = isValidConnectAccountId(created?.id);
+        if (!accountId) {
+          throw new HttpError(502, "Stripe did not return a valid Express account ID.", "invalid_account");
+        }
+      }
+
+      await db.collection("users").doc(uid).set(
+        {
+          stripeAccountId: accountId,
+          stripeOwnerEmail: rawEmail,
+          stripeCompanyName: companyName,
+          stripePayoutCountry: country,
+          stripeDisconnected: false,
+          stripeUpdatedAt: Date.now()
+        },
+        { merge: true }
+      );
+
+      const link = await stripeRequest(
+        "POST",
+        "/account_links",
+        {
+          account: accountId,
+          type: "account_onboarding",
+          return_url: returnUrl,
+          refresh_url: refreshUrl
+        },
+        stripeKey,
+        null
+      );
+
+      if (!isValidStripeHostedUrl(link?.url)) {
+        throw new HttpError(502, "Stripe returned an invalid onboarding URL.", "invalid_onboarding_url");
+      }
+
+      await writePayoutAuditLog(uid, {
+        action: "STRIPE_ONBOARDING_LINK_CREATED",
+        accountId,
+        ownerEmail: rawEmail,
+        country
+      });
+
+      return res.status(201).json({
+        success: true,
+        accountId,
+        ownerEmail: rawEmail,
+        companyName,
+        country,
+        url: link.url,
+        expiresAt: link.expires_at || null
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/stripe/payout-destination/iban", async (req, res) => {
+    try {
+      const uid = resolveAuthorizedUserId(req, req.body?.userId);
+      const stripeKey = getServerStripeSecretKey();
+      if (!stripeKey) {
+        return res.status(503).json({ error: "STRIPE_SECRET_KEY is not configured on backend." });
+      }
+
+      const accountId = await resolveAuthorizedConnectAccountId(uid);
+      if (!accountId) {
+        return res.status(409).json({
+          error: "No active Stripe Express account connected. Complete onboarding first."
+        });
+      }
+
+      const cleanIban = String(req.body?.iban || "").replace(/\s+/g, "").toUpperCase();
+      if (!isValidIbanChecksum(cleanIban)) {
+        return res.status(400).json({ error: "Valid ISO 13616 IBAN is required." });
+      }
+      const currency = String(req.body?.currency || "EUR").trim().toLowerCase();
+      if (!ALLOWED_DESTINATION_CURRENCIES.has(currency)) {
+        return res.status(400).json({ error: `Unsupported bank account currency '${currency}'.` });
+      }
+      const country = String(req.body?.country || cleanIban.slice(0, 2)).trim().toUpperCase();
+      const accountHolderName = String(req.body?.accountHolderName || DEFAULT_STRIPE_COMPANY_NAME).trim().slice(0, 120);
+      const accountHolderType = req.body?.accountHolderType === "individual" ? "individual" : "company";
+
+      const bankAccount = await stripeRequest(
+        "POST",
+        `/accounts/${accountId}/external_accounts`,
+        {
+          "external_account[object]": "bank_account",
+          "external_account[country]": country,
+          "external_account[currency]": currency,
+          "external_account[account_number]": cleanIban,
+          "external_account[account_holder_name]": accountHolderName,
+          "external_account[account_holder_type]": accountHolderType,
+          default_for_currency: "true"
+        },
+        stripeKey,
+        null
+      );
+
+      const masked = maskIban(cleanIban);
+      await db.collection("users").doc(uid).set(
+        {
+          stripeDefaultBankId: bankAccount.id || "",
+          stripeIbanMasked: masked,
+          stripeBankCurrency: currency.toUpperCase(),
+          stripeUpdatedAt: Date.now()
+        },
+        { merge: true }
+      );
+
+      await writePayoutAuditLog(uid, {
+        action: "STRIPE_PAYOUT_IBAN_SAVED",
+        accountId,
+        ibanMasked: masked,
+        currency: currency.toUpperCase()
+      });
+
+      return res.status(201).json({
+        success: true,
+        accountId,
+        bankAccountId: bankAccount.id || "",
+        bankName: bankAccount.bank_name || "",
+        last4: bankAccount.last4 || cleanIban.slice(-4),
+        currency: currency.toUpperCase(),
+        status: bankAccount.status || "new"
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/stripe/payout-destination/dashboard-link", async (req, res) => {
+    try {
+      const uid = resolveAuthorizedUserId(req, req.body?.userId);
+      const stripeKey = getServerStripeSecretKey();
+      if (!stripeKey) {
+        return res.status(503).json({ error: "STRIPE_SECRET_KEY is not configured on backend." });
+      }
+      const accountId = await resolveAuthorizedConnectAccountId(uid);
+      if (!accountId) {
+        return res.status(409).json({
+          error: "No active Stripe Express account connected."
+        });
+      }
+
+      const loginLink = await stripeRequest(
+        "POST",
+        `/accounts/${accountId}/login_links`,
+        {},
+        stripeKey,
+        null
+      );
+      if (!isValidStripeHostedUrl(loginLink?.url)) {
+        throw new HttpError(502, "Stripe returned an invalid Express dashboard URL.", "invalid_dashboard_url");
+      }
+
+      return res.json({
+        success: true,
+        accountId,
+        url: loginLink.url
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  });
+
+  async function handleDisconnectStripe(req, res) {
+    try {
+      const uid = resolveAuthorizedUserId(req, req.body?.userId || req.query?.userId);
+      const userMeta = await getUserStripeMeta(uid);
+      const previousAccountId = isValidConnectAccountId(userMeta.stripeAccountId) || getServerConnectAccountId() || null;
+      const nextOwnerEmail = isValidEmail(req.body?.ownerEmail)
+        ? String(req.body.ownerEmail).trim()
+        : getServerStripeOwnerEmail();
+
+      await db.collection("users").doc(uid).set(
+        {
+          stripeAccountId: "",
+          stripeDefaultBankId: "",
+          stripeIbanMasked: "",
+          stripePayoutsEnabled: false,
+          stripeDisconnected: true,
+          stripeOwnerEmail: nextOwnerEmail,
+          stripeUpdatedAt: Date.now()
+        },
+        { merge: true }
+      );
+
+      await writePayoutAuditLog(uid, {
+        action: "STRIPE_CONNECTION_REMOVED",
+        previousAccountId: previousAccountId || "none",
+        nextOwnerEmail
+      });
+
+      return res.json({
+        success: true,
+        disconnected: true,
+        previousAccountId,
+        ownerEmail: nextOwnerEmail,
+        message: "Old Stripe connection removed. You can now connect a new payout destination."
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  }
+
+  app.delete("/api/stripe/payout-destination", handleDisconnectStripe);
+  app.post("/api/stripe/payout-destination/disconnect", handleDisconnectStripe);
 
   // List & reconcile live Stripe payouts for the authenticated owner
   app.get("/api/stripe/payouts", async (req, res) => {
@@ -1597,7 +2043,7 @@ function createApp(deps = {}) {
     }
   });
 
-  // Create a Stripe Checkout Session
+  // Create a Stripe Checkout Session (supports embedded ui_mode="form" and hosted mode)
   app.post("/api/stripe/checkout-sessions", async (req, res) => {
     try {
       const uid = resolveAuthorizedUserId(req, req.body?.userId);
@@ -1608,6 +2054,9 @@ function createApp(deps = {}) {
         customerEmail = "",
         successUrl = "https://oistars.billings/checkout/success?session_id={CHECKOUT_SESSION_ID}",
         cancelUrl = "https://oistars.billings/checkout/cancel",
+        returnUrl = "https://oistars.billings/checkout/return?session_id={CHECKOUT_SESSION_ID}",
+        uiMode = "hosted",
+        mode = "payment",
         invoiceId = "",
         orderId = ""
       } = req.body || {};
@@ -1629,36 +2078,64 @@ function createApp(deps = {}) {
         return res.status(400).json({ error: `Unsupported currency '${currency}'.` });
       }
 
+      const isEmbeddedForm = String(uiMode || "").trim().toLowerCase() === "form";
+      const normalizedMode = String(mode || "payment").trim().toLowerCase() === "subscription"
+        ? "subscription"
+        : "payment";
+
       const idemKey = sanitizeIdempotencyKey(
         req.get("Idempotency-Key") || req.body?.idempotencyKey || ""
       );
       const connectAccountId = await resolveAuthorizedConnectAccountId(uid);
 
+      const sessionParams = {
+        mode: normalizedMode,
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": normalizedCurrency,
+        "line_items[0][price_data][unit_amount]": amountCents,
+        "line_items[0][price_data][product_data][name]": String(productName).slice(0, 160),
+        ...(customerEmail ? { customer_email: String(customerEmail).trim() } : {}),
+        "metadata[userId]": uid,
+        ...(invoiceId ? { "metadata[invoiceId]": String(invoiceId).trim() } : {}),
+        ...(orderId ? { "metadata[orderId]": String(orderId).trim() } : {})
+      };
+
+      const extraHeaders = {};
+      if (isEmbeddedForm) {
+        sessionParams.ui_mode = "form";
+        sessionParams.return_url = returnUrl;
+        sessionParams.billing_address_collection = "auto";
+        sessionParams["phone_number_collection[enabled]"] = "false";
+        sessionParams["automatic_tax[enabled]"] = "false";
+        sessionParams.submit_type = "auto";
+        sessionParams["saved_payment_method_options[payment_method_save]"] = "enabled";
+        sessionParams.integration_identifier = STRIPE_EMBEDDED_INTEGRATION_ID;
+        if (normalizedMode === "subscription") {
+          sessionParams.payment_method_collection = "always";
+        }
+        extraHeaders["Stripe-Version"] = STRIPE_EMBEDDED_API_VERSION;
+      } else {
+        sessionParams.success_url = successUrl;
+        sessionParams.cancel_url = cancelUrl;
+      }
+
       const session = await stripeRequest(
         "POST",
         "/checkout/sessions",
-        {
-          mode: "payment",
-          success_url: successUrl,
-          cancel_url: cancelUrl,
-          "line_items[0][quantity]": 1,
-          "line_items[0][price_data][currency]": normalizedCurrency,
-          "line_items[0][price_data][unit_amount]": amountCents,
-          "line_items[0][price_data][product_data][name]": String(productName).slice(0, 160),
-          ...(customerEmail ? { customer_email: String(customerEmail).trim() } : {}),
-          "metadata[userId]": uid,
-          ...(invoiceId ? { "metadata[invoiceId]": String(invoiceId).trim() } : {}),
-          ...(orderId ? { "metadata[orderId]": String(orderId).trim() } : {})
-        },
+        sessionParams,
         stripeKey,
         connectAccountId,
-        idemKey || undefined
+        idemKey || undefined,
+        extraHeaders
       );
 
       return res.status(201).json({
         success: true,
         sessionId: session.id,
-        url: session.url,
+        client_secret: session.client_secret || null,
+        clientSecret: session.client_secret || null,
+        url: session.url || null,
+        uiMode: isEmbeddedForm ? "form" : "hosted",
         status: session.status,
         amount: numericAmount,
         currency: normalizedCurrency.toUpperCase()

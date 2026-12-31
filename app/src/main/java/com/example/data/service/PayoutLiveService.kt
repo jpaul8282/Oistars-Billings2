@@ -83,6 +83,16 @@ object StripeHelpers {
             else -> PayoutStatus.PROCESSING
         }
     }
+
+    fun isValidStripeHostedUrl(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        return runCatching {
+            val uri = java.net.URI(rawUrl.trim())
+            val scheme = uri.scheme?.lowercase(Locale.US)
+            val host = uri.host?.lowercase(Locale.US) ?: return false
+            scheme == "https" && (host == "stripe.com" || host.endsWith(".stripe.com"))
+        }.getOrDefault(false)
+    }
 }
 
 object IngBankHelpers {
@@ -144,10 +154,30 @@ data class StripeLiveBalanceState(
     val recentPayoutsCount: Int = 0,
     val lastSyncedAt: Long = 0L,
     val errorMessage: String? = null,
-    val destinationLabel: String = "STRIPE_FITTRACK_BILLING",
+    val destinationLabel: String = "STRIPE_PUBLISHABLE_KEY",
+    val ownerEmail: String = BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL,
+    val companyName: String = BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME,
+    val connectionRemoved: Boolean = false,
     val publishableKeyConfigured: Boolean = false,
     val maskedPublishableKey: String = "Not Configured",
     val statusMessage: String = "Connect authenticated backend with Stripe server secret key for live balances & payouts"
+)
+
+data class StripeOnboardingLinkResult(
+    val accountId: String,
+    val ownerEmail: String,
+    val companyName: String,
+    val country: String,
+    val url: String
+)
+
+data class StripeIbanSaveResult(
+    val accountId: String,
+    val bankAccountId: String,
+    val bankName: String,
+    val last4: String,
+    val currency: String,
+    val status: String
 )
 
 data class StripePublishableConfigState(
@@ -156,8 +186,8 @@ data class StripePublishableConfigState(
     val isLiveMode: Boolean = false,
     val maskedPublishableKey: String = "Not Configured",
     val modeLabel: String = "Key Setup Needed",
-    val destinationLabel: String = "STRIPE_FITTRACK_BILLING",
-    val statusMessage: String = "Add STRIPE_FITTRACK_BILLING (or STRIPE_PUBLISHABLE_KEY) in Secrets and deploy authenticated backend for PaymentSheet"
+    val destinationLabel: String = "STRIPE_PUBLISHABLE_KEY",
+    val statusMessage: String = "Add STRIPE_PUBLISHABLE_KEY in Secrets and deploy authenticated backend for PaymentSheet"
 )
 
 data class StripePaymentIntentResult(
@@ -322,7 +352,13 @@ class PayoutLiveService(
         val last4 = profile.normalizedIban.takeLast(4)
         _stripeBalanceState.value = _stripeBalanceState.value.copy(
             bankName = if (!_stripeBalanceState.value.isConfigured) profile.bankName else _stripeBalanceState.value.bankName,
-            ibanLast4 = if (!_stripeBalanceState.value.isConfigured) last4 else _stripeBalanceState.value.ibanLast4
+            ibanLast4 = if (!_stripeBalanceState.value.isConfigured) last4 else _stripeBalanceState.value.ibanLast4,
+            ownerEmail = profile.stripeOwnerEmail.ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL },
+            companyName = profile.stripeCompanyName.ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME },
+            connectionRemoved = profile.stripeConnectionRemoved,
+            accountId = if (profile.stripeConnectionRemoved) null else {
+                profile.stripeAccountId.ifBlank { _stripeBalanceState.value.accountId }
+            }
         )
         _ingAccountState.value = _ingAccountState.value.copy(
             iban = if (!_ingAccountState.value.isConfigured) profile.formattedIban else _ingAccountState.value.iban,
@@ -339,9 +375,14 @@ class PayoutLiveService(
             StripeLiveBalanceState(
                 isConfigured = false,
                 isLiveMode = liveMode,
+                accountId = if (dest.stripeConnectionRemoved) null else dest.stripeAccountId.ifBlank { null },
+                accountEmail = dest.stripeOwnerEmail.ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL },
                 bankName = dest.bankName,
                 ibanLast4 = dest.normalizedIban.takeLast(4),
                 destinationLabel = configuredStripeDestinationLabel(),
+                ownerEmail = dest.stripeOwnerEmail.ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL },
+                companyName = dest.stripeCompanyName.ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME },
+                connectionRemoved = dest.stripeConnectionRemoved,
                 publishableKeyConfigured = pubKey != null,
                 maskedPublishableKey = StripeHelpers.maskPublishableKey(pubKey)
             )
@@ -366,14 +407,7 @@ class PayoutLiveService(
     )
     val ingAccountState: StateFlow<IngLiveAccountState> = _ingAccountState.asStateFlow()
 
-    private fun configuredStripeDestinationLabel(): String {
-        if (stripePublishableKeyOverride != null) return "STRIPE_PUBLISHABLE_KEY"
-        return if (StripeHelpers.isValidPublishableKey(BuildConfig.STRIPE_FITTRACK_BILLING)) {
-            "STRIPE_FITTRACK_BILLING"
-        } else {
-            "STRIPE_PUBLISHABLE_KEY"
-        }
-    }
+    private fun configuredStripeDestinationLabel(): String = "STRIPE_PUBLISHABLE_KEY"
 
     fun configuredPublishableKey(): String? {
         if (stripePublishableKeyOverride != null) {
@@ -383,11 +417,9 @@ class PayoutLiveService(
                 null
             }
         }
-        val candidates = listOf(
-            BuildConfig.STRIPE_FITTRACK_BILLING,
-            BuildConfig.STRIPE_PUBLISHABLE_KEY
-        )
-        return candidates.firstOrNull { StripeHelpers.isValidPublishableKey(it) }?.trim()
+        return BuildConfig.STRIPE_PUBLISHABLE_KEY
+            .takeIf { StripeHelpers.isValidPublishableKey(it) }
+            ?.trim()
     }
 
     private fun buildPublishableConfigState(
@@ -411,7 +443,7 @@ class PayoutLiveService(
             pubValid ->
                 "$destLabel configured ($masked). Authenticated backend supplies PaymentIntent client secrets."
             else ->
-                "Add STRIPE_FITTRACK_BILLING (or STRIPE_PUBLISHABLE_KEY) in Secrets to initialize Stripe PaymentSheet."
+                "Add STRIPE_PUBLISHABLE_KEY in Secrets to initialize Stripe PaymentSheet."
         }
         return StripePublishableConfigState(
             isPublishableConfigured = pubValid,
@@ -652,6 +684,14 @@ class PayoutLiveService(
                 val isLive = mode.equals("live", ignoreCase = true)
                 val acctId = backendJson.optString("accountId", "").ifBlank { null }
 
+                val isDisconnected = backendJson.optBoolean("disconnected", false)
+                val ownerEmailVal = backendJson.optString("accountEmail", "").ifBlank {
+                    activeDestination().stripeOwnerEmail.ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL }
+                }
+                val companyNameVal = backendJson.optString("companyName", "").ifBlank {
+                    activeDestination().stripeCompanyName.ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME }
+                }
+
                 if (!isConfigured) {
                     val msg = backendJson.optString("message", "").ifBlank {
                         "Configure STRIPE_SECRET_KEY on the Cloud Functions backend for live Stripe balances & payouts."
@@ -659,11 +699,15 @@ class PayoutLiveService(
                     _stripeBalanceState.value = StripeLiveBalanceState(
                         isConfigured = false,
                         isLiveMode = StripeHelpers.isLivePublishableKey(pubKey),
-                        accountId = acctId,
+                        accountId = if (isDisconnected) null else acctId,
+                        accountEmail = ownerEmailVal,
                         payoutsEnabled = false,
                         lastSyncedAt = System.currentTimeMillis(),
                         errorMessage = null,
                         destinationLabel = destLabel,
+                        ownerEmail = ownerEmailVal,
+                        companyName = companyNameVal,
+                        connectionRemoved = isDisconnected,
                         publishableKeyConfigured = pubKey != null,
                         maskedPublishableKey = maskedPub,
                         statusMessage = msg
@@ -671,8 +715,8 @@ class PayoutLiveService(
                     _stripePublishableState.value = buildPublishableConfigState(backendConfigured = false)
                     updateGatewayStripeBadge(
                         connected = false,
-                        modeLabel = if (pubKey != null) "$destLabel Ready" else "Stripe Setup Needed",
-                        accountId = acctId
+                        modeLabel = if (isDisconnected) "Disconnected" else if (pubKey != null) "$destLabel Ready" else "Stripe Setup Needed",
+                        accountId = if (isDisconnected) null else acctId
                     )
                     return@withContext Result.success(emptyList())
                 }
@@ -689,7 +733,7 @@ class PayoutLiveService(
                     isConfigured = true,
                     isLiveMode = isLive,
                     accountId = acctId,
-                    accountEmail = backendJson.optString("accountEmail", "").ifBlank { null },
+                    accountEmail = ownerEmailVal,
                     payoutsEnabled = backendJson.optBoolean("payoutsEnabled", true),
                     availableBalanceEur = backendJson.optDouble("availableEur", 0.0),
                     pendingBalanceEur = backendJson.optDouble("pendingEur", 0.0),
@@ -702,6 +746,9 @@ class PayoutLiveService(
                     lastSyncedAt = now,
                     errorMessage = null,
                     destinationLabel = destLabel,
+                    ownerEmail = ownerEmailVal,
+                    companyName = companyNameVal,
+                    connectionRemoved = false,
                     publishableKeyConfigured = pubKey != null,
                     maskedPublishableKey = maskedPub,
                     statusMessage = "Connected via Authenticated Backend (${if (isLive) "Live" else "Test"} • ${latency}ms)"
@@ -777,6 +824,169 @@ class PayoutLiveService(
                 Result.failure(e)
             }
         }
+
+    fun resetStripeConnectionLocally(nextOwnerEmail: String = BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL) {
+        val cleanEmail = nextOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL }
+        _stripeBalanceState.value = _stripeBalanceState.value.copy(
+            isConfigured = false,
+            accountId = null,
+            accountEmail = cleanEmail,
+            ownerEmail = cleanEmail,
+            payoutsEnabled = false,
+            availableBalanceEur = 0.0,
+            pendingBalanceEur = 0.0,
+            defaultBankAccountId = null,
+            externalBanks = emptyList(),
+            connectionRemoved = true,
+            errorMessage = null,
+            statusMessage = "Old Stripe connection removed. Ready to connect $cleanEmail."
+        )
+        updateGatewayStripeBadge(
+            connected = false,
+            modeLabel = "Disconnected",
+            accountId = null
+        )
+    }
+
+    suspend fun createStripeOnboardingLink(
+        ownerEmail: String,
+        companyName: String,
+        country: String
+    ): Result<StripeOnboardingLinkResult> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject()
+                .put("ownerEmail", ownerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL })
+                .put("companyName", companyName.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME })
+                .put("country", country.trim().uppercase(Locale.US).ifBlank { BusinessProfile.DEFAULT_STRIPE_COUNTRY })
+            val req = authorizedRequestBuilder("/api/stripe/payout-destination/onboarding-link")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    error(json?.optString("error")?.ifBlank { null } ?: "Onboarding HTTP ${resp.code}")
+                }
+                val url = json?.optString("url").orEmpty()
+                if (!StripeHelpers.isValidStripeHostedUrl(url)) {
+                    error("Backend returned an invalid Stripe onboarding URL.")
+                }
+                val accountId = json?.optString("accountId").orEmpty()
+                val resolvedEmail = json?.optString("ownerEmail").orEmpty().ifBlank { ownerEmail }
+                val resolvedCompany = json?.optString("companyName").orEmpty().ifBlank { companyName }
+                val resolvedCountry = json?.optString("country").orEmpty().ifBlank { country }
+                _stripeBalanceState.value = _stripeBalanceState.value.copy(
+                    accountId = accountId.ifBlank { null },
+                    accountEmail = resolvedEmail,
+                    ownerEmail = resolvedEmail,
+                    companyName = resolvedCompany,
+                    connectionRemoved = false,
+                    errorMessage = null,
+                    statusMessage = "Stripe onboarding started for $resolvedEmail"
+                )
+                Result.success(
+                    StripeOnboardingLinkResult(
+                        accountId = accountId,
+                        ownerEmail = resolvedEmail,
+                        companyName = resolvedCompany,
+                        country = resolvedCountry,
+                        url = url
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveStripePayoutIban(
+        iban: String,
+        currency: String,
+        country: String,
+        accountHolderName: String,
+        accountHolderType: String
+    ): Result<StripeIbanSaveResult> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject()
+                .put("iban", iban.replace(Regex("\\s+"), "").uppercase(Locale.US))
+                .put("currency", currency.trim().uppercase(Locale.US).ifBlank { "EUR" })
+                .put("country", country.trim().uppercase(Locale.US).ifBlank { "NL" })
+                .put("accountHolderName", accountHolderName.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME })
+                .put("accountHolderType", if (accountHolderType == "individual") "individual" else "company")
+            val req = authorizedRequestBuilder("/api/stripe/payout-destination/iban")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    error(json?.optString("error")?.ifBlank { null } ?: "Save IBAN HTTP ${resp.code}")
+                }
+                val result = StripeIbanSaveResult(
+                    accountId = json?.optString("accountId").orEmpty(),
+                    bankAccountId = json?.optString("bankAccountId").orEmpty(),
+                    bankName = json?.optString("bankName").orEmpty(),
+                    last4 = json?.optString("last4").orEmpty(),
+                    currency = json?.optString("currency").orEmpty().ifBlank { "EUR" },
+                    status = json?.optString("status").orEmpty().ifBlank { "new" }
+                )
+                _stripeBalanceState.value = _stripeBalanceState.value.copy(
+                    bankName = result.bankName.ifBlank { _stripeBalanceState.value.bankName },
+                    ibanLast4 = result.last4.ifBlank { _stripeBalanceState.value.ibanLast4 },
+                    defaultBankAccountId = result.bankAccountId.ifBlank { _stripeBalanceState.value.defaultBankAccountId },
+                    statusMessage = "Payout bank saved (•••• ${result.last4})"
+                )
+                Result.success(result)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createStripeDashboardLink(): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val req = authorizedRequestBuilder("/api/stripe/payout-destination/dashboard-link")
+                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    error(json?.optString("error")?.ifBlank { null } ?: "Dashboard HTTP ${resp.code}")
+                }
+                val url = json?.optString("url").orEmpty()
+                if (!StripeHelpers.isValidStripeHostedUrl(url)) {
+                    error("Backend returned an invalid Stripe Express dashboard URL.")
+                }
+                Result.success(url)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun disconnectStripeConnection(
+        nextOwnerEmail: String = BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanEmail = nextOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL }
+        resetStripeConnectionLocally(cleanEmail)
+        try {
+            val payload = JSONObject().put("ownerEmail", cleanEmail)
+            val req = authorizedRequestBuilder("/api/stripe/payout-destination/disconnect")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    error(json?.optString("error")?.ifBlank { null } ?: "Disconnect HTTP ${resp.code}")
+                }
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     private fun parsePayoutJson(o: JSONObject, fallbackOwnerId: String, template: PayoutEntity? = null): PayoutEntity {
         val now = System.currentTimeMillis()

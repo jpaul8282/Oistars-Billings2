@@ -219,6 +219,63 @@ async function startTestServer(overrides = {}) {
           }),
         };
       }
+      if (url.endsWith("/v1/accounts") && options.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: "acct_new_express_01",
+            email: "joeyaleskantelt1@gmail.com",
+            country: "NL",
+            payouts_enabled: false,
+            details_submitted: false,
+          }),
+        };
+      }
+      if (url.endsWith("/v1/account_links") && options.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            url: "https://connect.stripe.com/setup/e/acct_new_express_01/test_token",
+            expires_at: 1799999999,
+          }),
+        };
+      }
+      if (url.includes("/external_accounts") && options.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: "ba_new_001",
+            bank_name: "ING Bank N.V.",
+            last4: "2146",
+            currency: "eur",
+            status: "new",
+          }),
+        };
+      }
+      if (url.includes("/login_links") && options.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            url: "https://connect.stripe.com/express/acct_new_express_01/dashboard",
+          }),
+        };
+      }
+      if (url.endsWith("/v1/checkout/sessions") && options.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: "cs_test_embedded_001",
+            client_secret: "cs_test_embedded_001_secret_xyz",
+            status: "open",
+            url: null,
+          }),
+        };
+      }
       return {
         ok: true,
         status: 200,
@@ -236,7 +293,8 @@ async function startTestServer(overrides = {}) {
 
   const env = {
     STRIPE_SECRET_KEY: "sk_test_server_only_secret_1234567890",
-    STRIPE_FITTRACK_BILLING: "pk_live_51NUY0ZLUEYS2OcJWY66OsopoN2bbF83PKBzBSOFJHy95idB2xtZmjGLFcAfdI0zgeT8mxpLuFadwyVj4GTwR23x300zyAumsyY",
+    STRIPE_PUBLISHABLE_KEY: "pk_test_oistars_fixture_key_1234567890",
+    STRIPE_OWNER_EMAIL: "joeyaleskantelt1@gmail.com",
     STRIPE_CONNECT_ACCOUNT_ID: "acct_server_123",
     STRIPE_WEBHOOK_SECRET: "whsec_test_secret_12345",
     PAYOUT_MIN_EUR: "5.00",
@@ -339,7 +397,7 @@ test("PaymentIntents endpoint returns publishableKey + clientSecret only (no sec
     const body = await resp.json();
     assert.equal(body.id, "pi_test_999");
     assert.equal(body.clientSecret, "pi_test_999_secret_abc");
-    assert.ok(body.publishableKey.startsWith("pk_live_"));
+    assert.ok(body.publishableKey.startsWith("pk_test_"));
     assert.equal(JSON.stringify(body).includes("sk_"), false);
   } finally {
     await ctx.close();
@@ -509,3 +567,130 @@ test("Stripe webhook rejects invalid HMAC and reconciles signed payout.paid even
     await ctx.close();
   }
 });
+
+test("Easy payout destination defaults to joeyaleskantelt1@gmail.com, supports disconnect without fallback, onboarding, IBAN, and dashboard link", async () => {
+  const ctx = await startTestServer();
+  try {
+    // 1. Remove old connection (must prevent fallback to STRIPE_CONNECT_ACCOUNT_ID)
+    const delResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer token-alice" },
+    });
+    assert.equal(delResp.status, 200);
+    const delJson = await delResp.json();
+    assert.equal(delJson.disconnected, true);
+    assert.equal(delJson.ownerEmail, "joeyaleskantelt1@gmail.com");
+
+    // 2. Balance & status reflect disconnected state with no fallback to acct_server_123
+    const statusResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination`, {
+      headers: { Authorization: "Bearer token-alice" },
+    });
+    assert.equal(statusResp.status, 200);
+    const statusJson = await statusResp.json();
+    assert.equal(statusJson.connected, false);
+    assert.equal(statusJson.disconnected, true);
+    assert.equal(statusJson.accountId, null);
+    assert.equal(statusJson.ownerEmail, "joeyaleskantelt1@gmail.com");
+    assert.equal(statusJson.companyName, "OISTARS");
+
+    // 3. Create Express onboarding link with joeyaleskantelt1@gmail.com
+    const onboardResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination/onboarding-link`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-alice",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ownerEmail: "joeyaleskantelt1@gmail.com",
+        companyName: "OISTARS",
+        country: "NL",
+      }),
+    });
+    assert.equal(onboardResp.status, 201);
+    const onboardJson = await onboardResp.json();
+    assert.equal(onboardJson.accountId, "acct_new_express_01");
+    assert.equal(onboardJson.ownerEmail, "joeyaleskantelt1@gmail.com");
+    assert.ok(onboardJson.url.startsWith("https://connect.stripe.com/"));
+
+    // 4. Reject invalid IBAN and accept valid ISO 13616 IBAN
+    const badIbanResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination/iban`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-alice",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ iban: "NL00INGB0000000000", currency: "EUR" }),
+    });
+    assert.equal(badIbanResp.status, 400);
+
+    const goodIbanResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination/iban`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-alice",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        iban: "NL43 INGB 0006 3721 46",
+        currency: "EUR",
+        accountHolderName: "OISTARS",
+        accountHolderType: "company",
+      }),
+    });
+    assert.equal(goodIbanResp.status, 201);
+    const ibanJson = await goodIbanResp.json();
+    assert.equal(ibanJson.last4, "2146");
+
+    // 5. Express dashboard link
+    const dashResp = await fetch(`${ctx.baseUrl}/api/stripe/payout-destination/dashboard-link`, {
+      method: "POST",
+      headers: { Authorization: "Bearer token-alice" },
+    });
+    assert.equal(dashResp.status, 200);
+    const dashJson = await dashResp.json();
+    assert.ok(dashJson.url.startsWith("https://connect.stripe.com/"));
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Checkout session supports embedded ui_mode=form with fixed Stripe parameters and dahlia API version", async () => {
+  const ctx = await startTestServer();
+  try {
+    const resp = await fetch(`${ctx.baseUrl}/api/stripe/checkout-sessions`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-alice",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "cs_embedded_idem_01",
+      },
+      body: JSON.stringify({
+        amount: 99.0,
+        currency: "EUR",
+        productName: "Oistars Pro Plan",
+        uiMode: "form",
+        mode: "subscription",
+        returnUrl: "https://oistars.billings/checkout/return?session_id={CHECKOUT_SESSION_ID}",
+      }),
+    });
+    assert.equal(resp.status, 201);
+    const json = await resp.json();
+    assert.equal(json.uiMode, "form");
+    assert.equal(json.client_secret, "cs_test_embedded_001_secret_xyz");
+
+    const stripeCall = ctx.stripeCalls.find((c) => c.url.endsWith("/v1/checkout/sessions"));
+    assert.ok(stripeCall);
+    assert.equal(stripeCall.headers["Stripe-Version"], "2026-03-25.dahlia");
+    const params = new URLSearchParams(stripeCall.body);
+    assert.equal(params.get("ui_mode"), "form");
+    assert.equal(params.get("billing_address_collection"), "auto");
+    assert.equal(params.get("phone_number_collection[enabled]"), "false");
+    assert.equal(params.get("automatic_tax[enabled]"), "false");
+    assert.equal(params.get("submit_type"), "auto");
+    assert.equal(params.get("payment_method_collection"), "always");
+    assert.equal(params.get("saved_payment_method_options[payment_method_save]"), "enabled");
+    assert.equal(params.get("integration_identifier"), "custom_embedded_web_0001");
+  } finally {
+    await ctx.close();
+  }
+});
+

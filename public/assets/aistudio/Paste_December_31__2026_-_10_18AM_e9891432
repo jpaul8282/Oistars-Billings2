@@ -1,0 +1,1414 @@
+Stripe_payment
+curl https://api.stripe.com/v1/checkout/sessions \
+  -u {{TEST_SECRET_KEY}}: \
+  -H "Stripe-Version: 2026-12-16.endive" \
+  -d "line_items[0][price]={{PRICE_ID}}" \
+  -d "line_items[0][quantity]=1" \
+  -d billing_address_collection=auto \
+  -d payment_method_collection=always \
+  -d submit_type=auto \
+  -d integration_identifier=custom_embedded_web_0001 \
+  -d "saved_payment_method_options[payment_method_save]=enabled" \
+  -d mode=subscription \
+  -d ui_mode=form
+
+<html>
+  <head>
+    <title>Checkout</title>
+    <script src="https://js.stripe.com/dahlia/stripe.js"></script>
+  </head>
+  <body>
+    <div id="checkout-form">
+      <!-- Embedded form will be inserted here -->
+    </div>
+  </body>
+</html>
+// create an instance of Stripe on your Checkout Page
+const stripe = Stripe('{{PUBLISHABLE_KEY}}');
+
+// fetch the client secret from your server and initialize the Checkout instance:
+const clientSecret = fetch('/create-checkout-session', {method: 'POST'})
+  .then((response) => response.json())
+  .then((json) => json.client_secret);
+
+const appearance = {
+  "theme": "stripe",
+  "inputs": "spaced",
+  "labels": "auto",
+  "variables": {
+    "borderRadius": "4px",
+    "colorBackground": "#ffffff",
+    "colorDanger": "#df1b41",
+    "colorPrimary": "#0570de",
+    "colorSuccess": "#00c853",
+    "colorText": "#30313d",
+    "fontFamily": "default",
+    "fontSizeBase": "16px",
+    "spacingUnit": "4px"
+  }
+};
+
+// create the Checkout instance:
+const checkout = stripe.initCheckoutFormSdk({
+  clientSecret,
+  appearance
+});
+
+// Create and mount the Embedded form
+const checkoutForm = checkout.createForm({ layout: 'expanded' });
+checkoutForm.mount('#checkout-form');
+
+const loadActionsResult = await checkout.loadActions();
+if (loadActionsResult.type === 'success') {
+  checkoutForm.on('confirm', (event) => {
+    loadActionsResult.actions.confirm({formConfirmEvent: event});
+  });
+}
+/plugin install stripe@anthropic-plugin-directory
+Prompt:
+## Stripe integration task
+
+### Objective
+
+Make the minimal changes needed to integrate Stripe Checkout. This integration has two parts — complete **both**.
+
+## Part 1 — Server-side
+
+### Scenario detection
+
+Scan the codebase for an existing Stripe Checkout Session API call. Look for patterns such as:
+- `stripe.checkout.sessions.create(...)`
+- `Stripe::Checkout::Session.create(...)` (Ruby)
+- Any equivalent in the user's language or framework that creates a Stripe Checkout Session
+
+**Scenario A — Existing Checkout Session API call found**
+
+1. Locate every place in the codebase where a Checkout Session is created.
+2. Update ONLY the parameters of that call to match the `fixed_by_ui` values from the Field Intents section below.
+3. **Preserve** any `sample_only` parameters (`mode`, `return_url`, `line_items`) that already exist in the user's code with real, non-placeholder values. Do NOT replace them with sample placeholders.
+4. Keep an existing `return_url`, confirmation-time `returnUrl`, or approval-time `return_url` (passed to `checkout.sessions.approve` with `approval_method: "manual"`). If one of the latter two exists, leave it in place and do not add a Session `return_url`, because the approval endpoint rejects a duplicate. If none exists, reuse the hosted `success_url` only if it is a suitable return page (keep `{CHECKOUT_SESSION_ID}` if present); otherwise flag the missing destination in `STRIPE_INTEGRATION_TODO.md`. Remove `success_url` and `cancel_url` from the migrated call. For `return_url`, this step overrides the general placeholder and TODO rules: never insert a placeholder, and flag the destination only if Session creation, confirmation and approval all lack one and no suitable `success_url` can be reused.
+5. Only remove parameters that Checkout Studio controls or that belong to a different `ui_mode` than the Field Intents; the application's own configuration is not yours to delete. Remove a parameter only if (a) it is a Studio setting that is now unset, such as tax ID collection, shipping address collection, consent collection, name collection, custom components, locale, cart recovery, card brand restrictions, saved payment method options or session branding, or (b) it belongs to a different `ui_mode`, such as `success_url` and `cancel_url` on an embedded plan. Keep everything else, including `customer`, `customer_email`, `metadata`, `subscription_data`, `client_reference_id`, `discounts` and any parameter you cannot tie to (a) or (b). If a kept parameter conflicts with a Field Intent, leave it and tell the user in your final summary. For example, the API rejects `discounts` together with `allow_promotion_codes` (even when it is `false`), so tell the user they must choose one. List every parameter you remove, with its previous value, in your final summary.
+6. Do not touch any other code — no new files, no new routes, no refactoring, no restructuring.
+7. Create or update `STRIPE_INTEGRATION_TODO.md` only for `sample_only` parameters that are still using placeholder values or are missing from the call.
+
+**Scenario B — No Checkout Session API call found**
+
+1. Add a minimal new server-side endpoint in the user's existing server framework that calls `stripe.checkout.sessions.create(...)` (or `Stripe::Checkout::Session.create(...)` in Ruby).
+2. Use the `fixed_by_ui` parameters from Field Intents and the `sample_only` placeholder values from the sample below.
+3. Do not add infrastructure that likely already exists (env loading, webhook handlers, middleware, auth). Add only what is verifiably absent.
+4. Adapt to the user's language, framework, and conventions. The sample below is a reference only — do not copy it verbatim.
+5. Create `STRIPE_INTEGRATION_TODO.md` listing all `sample_only` placeholders and remaining setup steps.
+
+In both scenarios, server-side changes must be surgical and minimal.
+
+### Precedence rules
+
+When instructions conflict, follow this order:
+1. `fixed_by_ui` values are authoritative — configured by the user in the Checkout Studio UI. Use as-is.
+2. `sample_only` values are placeholders for Scenario B only. In Scenario A, if the parameter already exists in the user's code with a real value, keep the user's value — do NOT overwrite it with a placeholder. Only use `sample_only` placeholders when the parameter is missing entirely from the user's code.
+
+### Field intents
+
+Each Checkout Session parameter is annotated with its intent. Refer to the precedence rules above when using these values.
+
+```json
+{
+  "ui_mode": {
+    "intent": "fixed_by_ui",
+    "value": "form"
+  },
+  "mode": {
+    "intent": "sample_only",
+    "hint": "Set to \"payment\" for one-time payments or \"subscription\" for recurring payments. Choose based on the product type."
+  },
+  "billing_address_collection": {
+    "intent": "fixed_by_ui",
+    "value": "auto"
+  },
+  "phone_number_collection": {
+    "intent": "fixed_by_ui",
+    "value": {
+      "enabled": false
+    }
+  },
+  "automatic_tax": {
+    "intent": "fixed_by_ui",
+    "value": {
+      "enabled": false
+    }
+  },
+  "payment_method_collection": {
+    "intent": "fixed_by_ui",
+    "value": "always"
+  },
+  "submit_type": {
+    "intent": "fixed_by_ui",
+    "value": "auto"
+  },
+  "saved_payment_method_options": {
+    "intent": "fixed_by_ui",
+    "value": {
+      "payment_method_save": "enabled"
+    }
+  },
+  "integration_identifier": {
+    "intent": "fixed_by_ui",
+    "value": "custom_embedded_web_0001"
+  },
+  "return_url": {
+    "intent": "sample_only",
+    "hint": "Replace with your actual return page URL, keeping {CHECKOUT_SESSION_ID} if present. Not needed if confirmation or manual approval already supplies the return destination."
+  },
+  "line_items": {
+    "intent": "sample_only",
+    "hint": "Replace with your actual Stripe Price IDs from the Dashboard or API."
+  }
+}
+```
+
+### Rules
+
+1. Adapt to the user's current stack (frameworks, language, auth, DB). Copy only the patterns necessary.
+2. **Scenario A only**: Change only the parameters inside the existing Checkout Session creation call. Do not modify surrounding code.
+3. **Scenario B only**: Persist and retrieve Stripe resource identifiers (e.g., `customer_id`, `subscription_id`) in the user's datastore, associated with existing domain models — only if the codebase already has a pattern for this.
+4. For new embedded form integrations, use Stripe API version `2026-03-25.dahlia` or later and a server SDK release that supports that API version. No payment-form preview header is required on these versions. For existing integrations, follow the ui_mode versioning rule before changing API versions or headers.
+5. All `fixed_by_ui` parameters must be used exactly as specified in the Field Intents above.
+6. **Scenario B**: All `sample_only` parameters are placeholders — use them as-is, then list each one in `STRIPE_INTEGRATION_TODO.md` with instructions for the user to replace them. **Scenario A**: Keep the user's existing values for `sample_only` parameters; only document them in `STRIPE_INTEGRATION_TODO.md` if they still contain placeholder-like values (e.g., `price_...`).
+7. When the task is complete, direct the user to `STRIPE_INTEGRATION_TODO.md` as the single source of truth for remaining setup steps.
+8. The `mode` parameter must match the product type: use `"payment"` for one-time charges or `"subscription"` for recurring billing. Only include `payment_method_collection` when mode is `"subscription"`.
+9. **Environment variable naming consistency**: Ensure that the variables names used in the `.env` file match those referenced in the code. If the project uses Vite, browser-accessible variables must be prefixed with `VITE_` (e.g. `VITE_STRIPE_PUBLISHABLE_KEY`); server-only variables (e.g. `STRIPE_SECRET_KEY`) must NOT use that prefix.
+10. **ui_mode versioning**: Use `ui_mode: "form"` with API version `2026-03-25.dahlia` or later. Do not infer API support from a shared SDK version number across languages. If an existing integration must stay on a pre-Dahlia API version, preserve its `custom_checkout_payment_form_preview=v1` header and existing ui_mode; preserve `custom_checkout_payment_form_1` when using older Stripe.js. For those integrations, this compatibility rule takes precedence over the ui_mode field intent. Upgrade the server API version, SDK, and client integration together before removing legacy beta settings.
+
+### Sample reference code — server (Scenario B only)
+
+> [SAMPLE_ONLY] Use only when no existing Checkout Session API call exists (Scenario B).
+> Do not copy verbatim. Adapt patterns to the user's existing architecture, frameworks, and conventions.
+> For Scenario A (existing call found), ignore this section entirely.
+
+```text filename=".env"
+# Don't put any keys in code. See https://docs.stripe.com/keys-best-practices.
+# API Keys can be stored as environment variables in this .env file, but
+# it is recommended to use a secret management tool to store API Keys in production.
+# Get these from the Stripe Dashboard -> https://dashboard.stripe.com/test/apikeys
+# IMPORTANT: If using Vite, browser-accessible variables MUST be prefixed with VITE_
+# (e.g. VITE_STRIPE_PUBLISHABLE_KEY). Server-only variables do NOT use this prefix.
+# Choose the name that matches your build tool and use it consistently everywhere.
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_SECRET_KEY=sk_test_...
+# Get this from the Stripe Dashboard -> https://dashboard.stripe.com/workbench/webhooks
+STRIPE_WEBHOOK_SECRET=whsec_...
+# Set this to the domain of your app
+DOMAIN=http://localhost:3000
+```
+
+```js filename="server.js"
+require("dotenv").config();
+const { Stripe } = require("stripe");
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {apiVersion: '2026-03-25.dahlia'});
+
+const express = require("express");
+const app = express();
+
+app.use(express.static("public"));
+app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+
+app.post("/api/create-checkout-session", async (req, res) => {
+  // TODO: Set mode to "subscription" if selling recurring products.
+  const mode = "payment";
+
+  // Use the fixed_by_ui parameters from the Field Intents section above.
+  // return_url and line_items are sample_only — replace with real values, then list in TODO.
+  // Only include payment_method_collection when mode is "subscription".
+  const sessionParams = {
+    // ... insert fixed_by_ui parameters from Field Intents ...
+    mode,
+    return_url: `${process.env.DOMAIN}/return?session_id={CHECKOUT_SESSION_ID}`,
+    line_items: [{ price: "price_...", quantity: 1 }],
+  };
+  if (mode === "subscription") {
+    sessionParams.payment_method_collection = "always"; // Use the fixed_by_ui value from Field Intents
+  }
+  const session = await stripe.checkout.sessions.create(sessionParams);
+
+    res.json({ client_secret: session.client_secret });
+});
+
+app.post("/api/webhook", express.raw({ type: "application/json" }), (req, res) => {
+  const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  let event = req.body;
+
+  if (endpointSecret) {
+    const signature = req.headers["stripe-signature"];
+    try {
+      event = stripe.webhooks.constructEvent(req.body, signature, endpointSecret);
+    } catch (err) {
+      console.log("Webhook signature verification failed.", err.message);
+      return res.sendStatus(400);
+    }
+  }
+
+  switch (event.type) {
+    case "checkout.session.completed":
+      const session = event.data.object;
+      console.log("Checkout completed:", session.id);
+      // Fulfill the purchase, grant access, etc.
+
+      // Verify terms of service acceptance
+      if (session.consent?.terms_of_service === "accepted") {
+        console.log("Customer accepted terms of service");
+      }
+
+      // Check promotional email consent (opt_in or opt_out)
+      if (session.consent?.promotions === "opt_in") {
+        const email = session.customer_details?.email;
+        console.log("Customer opted in for promotional emails:", email);
+        // Add email to your marketing list
+      }
+      break;
+    default:
+      console.log("Unhandled event type:", event.type);
+  }
+
+  res.sendStatus(200);
+});
+
+app.listen(4242, () => console.log("Server running on port 4242"));
+```
+
+### Integration summary
+
+You will be using Embedded form (build a custom payment form) to accept payments.
+
+
+## Part 2 — Client-side
+
+The embedded form renders in a Stripe-hosted iframe. Use the following client setup for new integrations or integrations upgrading to Dahlia or later. If an existing integration must remain on older Stripe.js, preserve its initialization methods and required beta flags.
+
+1. **Load Stripe.js** in your HTML `<head>` directly from `https://js.stripe.com/dahlia/stripe.js` — never bundle or self-host it (PCI requirement). The `stripe.initCheckoutFormSdk(...)` method requires Dahlia or later.
+2. **Initialize Stripe** with your publishable key:
+```js
+const stripe = Stripe('<your-publishable-key>');
+```
+3. **The server endpoint must return JSON**, not a redirect. Verify or update it to return `{client_secret: session.client_secret}`.
+4. **Fetch the client secret** and initialize the Checkout Form SDK, passing the configured appearance:
+```js
+const appearance = {
+  "theme": "stripe",
+  "labels": "auto",
+  "inputs": "spaced",
+  "variables": {
+    "borderRadius": "4px",
+    "colorBackground": "#ffffff",
+    "colorDanger": "#df1b41",
+    "colorPrimary": "#0570de",
+    "colorSuccess": "#00c853",
+    "colorText": "#30313d",
+    "fontFamily": "default",
+    "fontSizeBase": "16px",
+    "spacingUnit": "4px"
+  }
+};
+
+const clientSecret = fetch('/api/create-checkout-session', {method: 'POST'})
+  .then((response) => response.json())
+  .then((json) => json.client_secret);
+const checkout = stripe.initCheckoutFormSdk({clientSecret, appearance});
+```
+5. **Add a container element** in your HTML where the form will render:
+```html
+<div id="checkout-form"></div>
+```
+6. **Create, mount, and wire the confirm event**:
+```js
+const form = checkout.createForm({layout: 'expanded'});
+form.mount('#checkout-form');
+
+const loadActionsResult = await checkout.loadActions();
+if (loadActionsResult.type === 'success') {
+  form.on('confirm', async (event) => {
+    try {
+      await loadActionsResult.actions.confirm({formConfirmEvent: event});
+    } catch (error) {
+      console.error('Payment confirmation error:', error);
+    }
+  });
+}
+```
+### Output requirements
+
+After completing the integration, create a `STRIPE_INTEGRATION_TODO.md` file in the repository. This file is the single source of truth — when the task is done, direct the user to it for all remaining steps.
+
+The file must contain:
+
+#### Values to replace
+
+List the files that contain placeholder values as relative markdown links, then list every placeholder field the user must update:
+
+```
+## Values to Replace
+
+The following values are placeholders and must be updated before going live.
+
+**Files containing placeholders:**
+- [server/checkout.js](server/checkout.js)
+
+| Field | Current Value | What to Set |
+|-------|--------------|-------------|
+| mode | payment | Set to "payment" for one-time charges or "subscription" for recurring billing. |
+|| return_url | https://example.com/return?session_id={CHECKOUT_SESSION_ID} | Your actual return page URL. Keep the {CHECKOUT_SESSION_ID} template. |
+| line_items[].price | price_... | Your actual Stripe Price ID from the Dashboard (https://dashboard.stripe.com/prices) or API. |
+```
+
+#### Configured parameters
+
+List the files where Checkout Studio parameters were placed as relative markdown links, then list the parameters and their values:
+
+```
+## Configured Parameters
+
+These parameters were configured in Checkout Studio and are already set correctly.
+
+**Files containing these parameters:**
+- [server/checkout.js](server/checkout.js)
+
+| Parameter | Value |
+|-----------|-------|
+| billing_address_collection | required |
+```
+
+#### Setup and next steps
+
+- Setup instructions (environment variables, API keys, dependencies)
+- Project structure of new files created
+- How the integration works (flow overview)
+- Testing credit card numbers and test modes
+- Next steps (updating products, fulfillment, order tracking)
+- Resources: https://support.stripe.com and https://docs.stripe.com/mcp 
+
+
+# local
+CHECKOUT_BACKEND_URL=http://localhost:8000/create-checkout-session
+# live: your deployed backend
+CHECKOUT_BACKEND_URL=https://YOUR-BACKEND-DOMAIN/create-checkout-session
+
+# main.py
+import os
+from fastapi import FastAPI
+from stripe import StripeClient
+
+app = FastAPI()
+client = StripeClient(os.environ["STRIPE_SECRET_KEY"])
+
+@app.post("/create-checkout-session")
+def create_checkout_session():
+    session = client.v1.checkout.sessions.create({
+        "mode": "payment",  # "subscription" for monthly or yearly
+        "line_items": [{"price": os.environ["STRIPE_PRICE_ID"], "quantity": 1}],
+        "success_url": os.environ["APP_URL"] + "/success?session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url": os.environ["APP_URL"] + "/cancel",
+        "integration_identifier": "web_checkout_qzvtkmra",
+    })
+    return {"url": session.url}
+
+
+
+
+
+Fixed payment_stripe 
+diff --git a/.gitignore b/.gitignore
+index 846dc1f..0f91137 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -19,3 +19,5 @@ server/.env
+ backend/.env
+ server/.payout-account.json
+ debug.keystore
++server/.invoices.json
++server/.invoices.json.tmp
+diff --git a/SECURITY.md b/SECURITY.md
+index 59923b8..203e164 100644
+--- a/SECURITY.md
++++ b/SECURITY.md
+@@ -22,7 +22,7 @@ Instead, report it privately to:
+ - **Operations Contact:** `oistarsentertainment@gmail.com`
+ 
+ Please include:
+-1. A clear description of the issue and affected component (`app/`, `server/`, or `backend/`).
++1. A clear description of the issue and affected component (`app/`, `server/` or `server/`).
+ 2. Steps to reproduce (or a minimal proof of concept).
+ 3. Potential impact and any suggested remediation.
+ 
+@@ -36,7 +36,7 @@ Please include:
+ ## Built-In Security Controls
+ 
+ ### 1. Secrets & Key Isolation
+-- Private Stripe credentials (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`) live **exclusively** in server-side `.env` files (`server/.env`, `backend/.env`), which are gitignored.
++- Private Stripe credentials (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `ADMIN_API_KEY`) live **exclusively** in server-side `.env` files (`server/.env`), which are gitignored.
+ - `app/build.gradle.kts` explicitly excludes `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `DOMAIN` from Android `BuildConfig` via `secrets.ignoreList`.
+ - Only public/client configuration (`STRIPE_PUBLISHABLE_KEY`, `CHECKOUT_BACKEND_URL`) is declared in root `.env.example`.
+ 
+diff --git a/STRIPE_INTEGRATION_TODO.md b/STRIPE_INTEGRATION_TODO.md
+index 16b130e..76c2766 100644
+--- a/STRIPE_INTEGRATION_TODO.md
++++ b/STRIPE_INTEGRATION_TODO.md
+@@ -1,5 +1,11 @@
+ # Stripe Integration TODO
+ 
++> **Current flow (replaces older notes below):** set `ADMIN_API_KEY` in `server/.env` and type it into the app.
++> The app registers each invoice via `POST /api/invoices`; the payer opens `checkout.html?token=...`.
++> Prices come from the registered invoice, not from a Price ID. Webhook events needed:
++> `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
++> Tap **Pay with Stripe** again to pull a confirmed payment into the app. The FastAPI backend was removed.
++
+ This file is the single source of truth for completing your **Stripe Embedded Checkout Form** integration across the Node.js server (`server/`) and the Android app (`app/`).
+ 
+ ---
+@@ -117,24 +123,3 @@ Copy the printed `whsec_...` value into `server/.env` as `STRIPE_WEBHOOK_SECRET`
+   5. Subscribe your webhook endpoint to `account.updated`, `payout.paid`, and `payout.failed`.
+ - For **single-business direct payouts** (no Connect accounts), you can configure the IBAN payout bank account directly in the Stripe Dashboard under **Settings → Bank accounts and scheduling**.
+ 
+-### 7. Optional Python FastAPI Hosted Checkout Backend
+-- [backend/main.py](backend/main.py) — FastAPI endpoint `POST /create-checkout-session` using `StripeClient` with `integration_identifier: "web_checkout_qzvtkmra"` returning `{"url": session.url}` (hosted Stripe Checkout).
+-- [backend/requirements.txt](backend/requirements.txt) & [backend/.env.example](backend/.env.example) — server-only variables (`STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `APP_URL`).
+-- Run locally:
+-  ```bash
+-  cd backend
+-  pip install -r requirements.txt
+-  uvicorn main:app --host 0.0.0.0 --port 8000
+-  ```
+-- The Android client automatically handles both `{"url": "..."}` (FastAPI hosted Checkout, strictly validated to `https://*.stripe.com`) and `{"client_secret": "..."}` (Node.js embedded form in `server/server.js`).
+-
+-### 8. Next Steps
+-- Replace `price_...` with real Price IDs (or dynamically map invoice amounts/items to Stripe Prices or inline `price_data` for one-time invoices).
+-- Connect `checkout.session.completed` in `server/server.js` to your persistent database to mark invoices as `Paid`, record the transaction ID, and trigger fulfillment/receipt emails.
+-- Restrict access/origin and add authentication to `POST /create-checkout-session`, `POST /api/create-checkout-session`, `POST /api/payout/onboarding-link`, `POST /api/payout/iban`, and `POST /api/payout/dashboard-link` before exposing the server publicly.
+-- If you want in-app deep linking back from `return.html` or `payout-return.html` to Oistars Billing, add an Android App Link / intent filter matching your hosted return URL.
+-
+-### Resources
+-- Stripe Support: https://support.stripe.com
+-- Stripe MCP Documentation: https://docs.stripe.com/mcp
+-- Stripe API Keys Best Practices: https://docs.stripe.com/keys-best-practices
+diff --git a/app/src/main/java/com/example/MainActivity.kt b/app/src/main/java/com/example/MainActivity.kt
+index 55cf5fe..1ab2919 100644
+--- a/app/src/main/java/com/example/MainActivity.kt
++++ b/app/src/main/java/com/example/MainActivity.kt
+@@ -1,5 +1,6 @@
+ package com.example
+ 
++import com.example.util.BackendAuth
+ import android.os.Bundle
+ import android.widget.Toast
+ import androidx.activity.ComponentActivity
+@@ -222,6 +223,9 @@ fun BillingAppScreen(viewModel: BillingViewModel) {
+         }
+     }
+ 
++    // Asked before the first protected action. Tap "Backend key" again by cancelling a wrong one.
++    var showKeyDialog by remember { mutableStateOf(false) }
++
+     // Invoice Detail Dialog
+     selectedInvoice?.let { inv ->
+         InvoiceDetailDialog(
+@@ -232,7 +236,8 @@ fun BillingAppScreen(viewModel: BillingViewModel) {
+                 viewModel.recordManualPayment(inv, amount, method)
+             },
+             onPayWithStripe = {
+-                viewModel.openStripeCheckout(context, inv)
++                if (BackendAuth.current.isBlank()) showKeyDialog = true
++                else viewModel.openStripeCheckout(context, inv)
+             }
+         )
+     }
+@@ -280,6 +285,22 @@ fun BillingAppScreen(viewModel: BillingViewModel) {
+         )
+     }
+ 
++    if (showKeyDialog || (showPayoutDialog && BackendAuth.current.isBlank()) ||
++        payoutError == "Invalid backend API key."
++    ) {
++        var dismissed by remember { mutableStateOf(false) }
++        if (!dismissed) {
++            BackendKeyDialog(
++                onDismiss = { dismissed = true; showKeyDialog = false },
++                onSave = {
++                    viewModel.saveBackendKey(it)
++                    showKeyDialog = false
++                    if (showPayoutDialog) viewModel.refreshPayoutStatus()
++                }
++            )
++        }
++    }
++
+     // Payout Destination Dialog (Stripe Connect Express)
+     if (showPayoutDialog) {
+         PayoutDestinationDialog(
+diff --git a/app/src/main/java/com/example/ui/components/BackendKeyDialog.kt b/app/src/main/java/com/example/ui/components/BackendKeyDialog.kt
+new file mode 100644
+index 0000000..edbcc0d
+--- /dev/null
++++ b/app/src/main/java/com/example/ui/components/BackendKeyDialog.kt
+@@ -0,0 +1,27 @@
++package com.example.ui.components
++
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.text.input.PasswordVisualTransformation
++
++@Composable
++fun BackendKeyDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
++    var key by remember { mutableStateOf("") }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text("Backend API key") },
++        text = {
++            OutlinedTextField(
++                value = key,
++                onValueChange = { key = it },
++                label = { Text("ADMIN_API_KEY from your server") },
++                singleLine = true,
++                visualTransformation = PasswordVisualTransformation()
++            )
++        },
++        confirmButton = {
++            TextButton(onClick = { onSave(key) }, enabled = key.trim().length >= 32) { Text("Save") }
++        },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
++    )
++}
+diff --git a/app/src/main/java/com/example/ui/components/PayoutDestinationDialog.kt b/app/src/main/java/com/example/ui/components/PayoutDestinationDialog.kt
+index 1e2d390..8142616 100644
+--- a/app/src/main/java/com/example/ui/components/PayoutDestinationDialog.kt
++++ b/app/src/main/java/com/example/ui/components/PayoutDestinationDialog.kt
+@@ -29,7 +29,7 @@ import java.util.*
+ 
+ private val PAYOUT_COUNTRIES = listOf("DE", "FR", "NL", "IE", "ES", "IT", "BE", "AT", "GB", "CH", "US", "CA", "AU")
+ private val IBAN_CURRENCIES = listOf("EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN")
+-private const val DEFAULT_OWNER_EMAIL = "joeyaleskantelt1@gmail.com"
++private const val DEFAULT_OWNER_EMAIL = ""
+ private const val DEFAULT_COMPANY_NAME = "OISTARS"
+ 
+ @Composable
+diff --git a/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt b/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
+index 9ef9884..ea2bed6 100644
+--- a/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
++++ b/app/src/main/java/com/example/ui/viewmodel/BillingViewModel.kt
+@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
+ import com.example.data.local.AppDatabase
+ import com.example.data.model.*
+ import com.example.data.repository.BillingRepository
++import com.example.util.BackendAuth
+ import com.example.util.PayoutStatus
+ import com.example.util.StripeCheckoutClient
+ import com.example.util.StripePayoutClient
+@@ -29,6 +30,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+     private val repository: BillingRepository
+ 
+     init {
++        BackendAuth.current = BackendAuth.key(application).orEmpty()
+         val db = AppDatabase.getDatabase(application)
+         repository = BillingRepository(
+             clientDao = db.clientDao(),
+@@ -187,6 +189,11 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+         _selectedInvoice.value = invoice
+     }
+ 
++    fun saveBackendKey(key: String) {
++        BackendAuth.save(getApplication(), key)
++        BackendAuth.current = key.trim()
++    }
++
+     fun clearToast() {
+         _toastMessage.value = null
+     }
+@@ -280,10 +287,30 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
+ 
+     fun openStripeCheckout(context: Context, invoice: Invoice) {
+         viewModelScope.launch {
+-            val result = StripeCheckoutClient.launchCheckout(context, invoice)
+-            result.onFailure { error ->
+-                _toastMessage.value = error.message ?: "Unable to launch Stripe Checkout."
+-            }
++            val currency = clients.value.find { it.id == invoice.clientId }?.currency ?: "USD"
++            StripeCheckoutClient.launchCheckout(context, invoice, currency)
++                .onSuccess { result ->
++                    if (result.paid) {
++                        repository.recordPayment(
++                            PaymentTransaction(
++                                transactionRef = result.sessionId.orEmpty(),
++                                invoiceId = invoice.id,
++                                invoiceNumber = invoice.invoiceNumber,
++                                clientName = invoice.clientName,
++                                amount = invoice.totalAmount - invoice.amountPaid,
++                                paymentMethod = "Stripe Checkout",
++                                status = "Succeeded",
++                                gatewayLog = "Confirmed by signed Stripe webhook"
++                            )
++                        )
++                        _selectedInvoice.value = null
++                        _toastMessage.value = "${invoice.invoiceNumber} is paid."
++                    }
++                }
++                .onFailure {
++                    if (it.message == "Invalid backend API key.") BackendAuth.current = ""
++                    _toastMessage.value = it.message ?: "Unable to launch Stripe Checkout."
++                }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/example/util/BackendAuth.kt b/app/src/main/java/com/example/util/BackendAuth.kt
+new file mode 100644
+index 0000000..352abd1
+--- /dev/null
++++ b/app/src/main/java/com/example/util/BackendAuth.kt
+@@ -0,0 +1,17 @@
++package com.example.util
++
++import android.content.Context
++
++/** Backend API key typed by the business owner. Never compiled into the APK, never backed up. */
++object BackendAuth {
++    private fun prefs(context: Context) =
++        context.applicationContext.getSharedPreferences("backend_auth", Context.MODE_PRIVATE)
++
++    fun key(context: Context): String? = prefs(context).getString("api_key", null)
++
++    fun save(context: Context, key: String) {
++        prefs(context).edit().putString("api_key", key.trim()).apply()
++    }
++
++    @Volatile var current: String = ""
++}
+diff --git a/app/src/main/java/com/example/util/StripeCheckoutClient.kt b/app/src/main/java/com/example/util/StripeCheckoutClient.kt
+index 3984457..6880a0f 100644
+--- a/app/src/main/java/com/example/util/StripeCheckoutClient.kt
++++ b/app/src/main/java/com/example/util/StripeCheckoutClient.kt
+@@ -51,181 +51,59 @@ object StripeCheckoutClient {
+             .takeIf { it.isNotEmpty() }
+     }
+ 
+-    private fun resolveCheckoutSessionEndpoint(): String? {
+-        val raw = validatedRawUrl() ?: return null
+-        return if (
+-            raw.endsWith("/create-checkout-session") ||
+-            raw.endsWith("/api/create-checkout-session")
+-        ) {
+-            raw
+-        } else {
+-            "$raw/api/create-checkout-session"
+-        }
+-    }
+-
+     fun isConfigured(): Boolean = resolveBackendOrigin() != null
+ 
+-    fun buildCheckoutPageUrl(invoice: Invoice): Uri? {
+-        val origin = resolveBackendOrigin() ?: return null
+-        val mode = if (invoice.isRecurring) "subscription" else "payment"
+-        return Uri.parse("$origin/checkout.html")
+-            .buildUpon()
+-            .appendQueryParameter("mode", mode)
+-            .appendQueryParameter("invoice_id", invoice.id.toString())
+-            .appendQueryParameter("invoice_number", invoice.invoiceNumber)
+-            .build()
+-    }
+-
+-    /**
+-     * Opens the embedded Stripe Checkout Form page (Dahlia SDK) in the user's browser.
+-     * The page itself calls POST /api/create-checkout-session and mounts the Stripe iframe.
+-     */
+-    fun openEmbeddedCheckout(context: Context, invoice: Invoice): Result<Uri> {
+-        val checkoutUri = buildCheckoutPageUrl(invoice)
+-            ?: return Result.failure(
+-                IllegalStateException(
+-                    "CHECKOUT_BACKEND_URL is not configured. See STRIPE_INTEGRATION_TODO.md."
+-                )
+-            )
+-
+-        val intent = Intent(Intent.ACTION_VIEW, checkoutUri).apply {
+-            addCategory(Intent.CATEGORY_BROWSABLE)
+-        }
+-        return try {
+-            context.startActivity(intent)
+-            Result.success(checkoutUri)
+-        } catch (e: ActivityNotFoundException) {
+-            Result.failure(IllegalStateException("No browser available to open Stripe Checkout.", e))
+-        }
+-    }
++    data class CheckoutResult(val paid: Boolean, val sessionId: String?)
+ 
+     /**
+-     * Launches Stripe Checkout from an unpaid invoice:
+-     * - If the backend returns `{ "url": "https://checkout.stripe.com/..." }` (e.g. FastAPI `backend/main.py`),
+-     *   opens that hosted Stripe Checkout URL directly after validating the scheme and host.
+-     * - If the backend returns `{ "client_secret": "..." }` (e.g. Node.js `server/server.js`),
+-     *   opens the hosted embedded Checkout form page (`checkout.html`).
++     * Registers the invoice on the backend (authenticated). If it is already paid, reports that;
++     * otherwise opens the payment page. The page URL holds only a random token.
+      */
+-    suspend fun launchCheckout(context: Context, invoice: Invoice): Result<Uri> {
+-        val targetResult = resolveCheckoutLaunchTarget(invoice)
+-        return targetResult.mapCatching { targetUri ->
+-            val intent = Intent(Intent.ACTION_VIEW, targetUri).apply {
+-                addCategory(Intent.CATEGORY_BROWSABLE)
+-            }
+-            try {
+-                context.startActivity(intent)
+-                targetUri
+-            } catch (e: ActivityNotFoundException) {
+-                throw IllegalStateException("No browser available to open Stripe Checkout.", e)
+-            }
+-        }
+-    }
+-
+-    private suspend fun resolveCheckoutLaunchTarget(invoice: Invoice): Result<Uri> =
+-        withContext(Dispatchers.IO) {
+-            val endpointUrl = resolveCheckoutSessionEndpoint()
+-                ?: return@withContext Result.failure(
+-                    IllegalStateException(
+-                        "CHECKOUT_BACKEND_URL is not configured. See STRIPE_INTEGRATION_TODO.md."
+-                    )
+-                )
+-
+-            val mode = if (invoice.isRecurring) "subscription" else "payment"
+-            val payload = JSONObject()
+-                .put("mode", mode)
+-                .put("invoiceId", invoice.id.toString())
+-                .put("invoiceNumber", invoice.invoiceNumber)
+-                .toString()
+-
+-            val request = Request.Builder()
+-                .url(endpointUrl)
+-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+-                .build()
+-
++    suspend fun launchCheckout(context: Context, invoice: Invoice, currency: String): Result<CheckoutResult> {
++        val registered = withContext(Dispatchers.IO) {
+             runCatching {
++                val origin = resolveBackendOrigin()
++                    ?: error("CHECKOUT_BACKEND_URL is not configured.")
++                val due = if (invoice.isRecurring) invoice.totalAmount else invoice.totalAmount - invoice.amountPaid
++                val interval: Any = if (!invoice.isRecurring) JSONObject.NULL else when (invoice.recurringInterval) {
++                    "Bi-weekly" -> "biweekly"
++                    "Monthly" -> "monthly"
++                    "Quarterly" -> "quarterly"
++                    "Annual" -> "annual"
++                    else -> error("Unknown recurring interval: ${invoice.recurringInterval}")
++                }
++                val payload = JSONObject()
++                    .put("invoiceId", invoice.id.toString())
++                    .put("invoiceNumber", invoice.invoiceNumber)
++                    .put("amountMinor", Math.round(due * 100))
++                    .put("currency", currency)
++                    .put("interval", interval)
++                    .toString()
++                val request = Request.Builder()
++                    .url("$origin/api/invoices")
++                    .header("Authorization", "Bearer ${BackendAuth.current}")
++                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
++                    .build()
+                 httpClient.newCall(request).execute().use { response ->
+-                    val bodyText = response.body?.string().orEmpty()
+-                    if (!response.isSuccessful) {
+-                        val serverError = runCatching {
+-                            val obj = JSONObject(bodyText)
+-                            obj.optString("error").ifBlank { obj.optString("detail") }
+-                        }.getOrNull().orEmpty()
+-                        throw IllegalStateException(
+-                            serverError.ifBlank { "Checkout session request failed (${response.code})." }
+-                        )
+-                    }
+-                    val json = JSONObject(bodyText)
+-                    val hostedUrl = json.optString("url")
+-                    if (hostedUrl.isNotBlank() && hostedUrl != "null") {
+-                        validateStripeCheckoutUrl(hostedUrl)
+-                    } else if (json.optString("client_secret").isNotBlank()) {
+-                        buildCheckoutPageUrl(invoice)
+-                            ?: throw IllegalStateException("CHECKOUT_BACKEND_URL is not configured.")
+-                    } else {
+-                        throw IllegalStateException(
+-                            "Server response did not include url or client_secret."
+-                        )
+-                    }
++                    val json = JSONObject(response.body?.string().orEmpty())
++                    if (!response.isSuccessful) error(json.optString("error", "Request failed (${response.code})."))
++                    origin to json
+                 }
+             }
+         }
+-
+-    private fun validateStripeCheckoutUrl(rawUrl: String): Uri {
+-        val uri = Uri.parse(rawUrl.trim())
+-        val scheme = uri.scheme?.lowercase()
+-        val host = uri.host?.lowercase().orEmpty()
+-        val isStripeHost = host == "stripe.com" || host.endsWith(".stripe.com")
+-        if (scheme != "https" || !isStripeHost) {
+-            throw IllegalStateException("Server returned an unexpected Stripe Checkout URL.")
+-        }
+-        return uri
+-    }
+-
+-    /**
+-     * Calls POST /create-checkout-session (or /api/create-checkout-session) and returns the
+-     * Checkout Session client_secret for embedded form integrations.
+-     */
+-    suspend fun createCheckoutSession(
+-        mode: String,
+-        invoiceId: Long,
+-        invoiceNumber: String
+-    ): Result<String> = withContext(Dispatchers.IO) {
+-        val endpointUrl = resolveCheckoutSessionEndpoint()
+-            ?: return@withContext Result.failure(
+-                IllegalStateException(
+-                    "CHECKOUT_BACKEND_URL is not configured. See STRIPE_INTEGRATION_TODO.md."
+-                )
+-            )
+-
+-        val safeMode = if (mode == "payment") "payment" else "subscription"
+-        val payload = JSONObject()
+-            .put("mode", safeMode)
+-            .put("invoiceId", invoiceId.toString())
+-            .put("invoiceNumber", invoiceNumber)
+-            .toString()
+-
+-        val request = Request.Builder()
+-            .url(endpointUrl)
+-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+-            .build()
+-
+-        runCatching {
+-            httpClient.newCall(request).execute().use { response ->
+-                val bodyText = response.body?.string().orEmpty()
+-                if (!response.isSuccessful) {
+-                    val serverError = runCatching {
+-                        val obj = JSONObject(bodyText)
+-                        obj.optString("error").ifBlank { obj.optString("detail") }
+-                    }.getOrNull().orEmpty()
+-                    throw IllegalStateException(
+-                        serverError.ifBlank { "Checkout session request failed (${response.code})." }
+-                    )
+-                }
+-                val clientSecret = JSONObject(bodyText).optString("client_secret")
+-                if (clientSecret.isBlank()) {
+-                    throw IllegalStateException("Server response did not include client_secret.")
++        return registered.mapCatching { (origin, json) ->
++            if (json.getBoolean("paid")) {
++                CheckoutResult(true, json.optString("sessionId"))
++            } else {
++                val uri = Uri.parse("$origin/checkout.html").buildUpon()
++                    .appendQueryParameter("token", json.getString("token"))
++                    .build()
++                try {
++                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
++                } catch (e: ActivityNotFoundException) {
++                    throw IllegalStateException("No browser available to open Stripe Checkout.", e)
+                 }
+-                clientSecret
++                CheckoutResult(false, null)
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/example/util/StripePayoutClient.kt b/app/src/main/java/com/example/util/StripePayoutClient.kt
+index 2c6dc5f..c361070 100644
+--- a/app/src/main/java/com/example/util/StripePayoutClient.kt
++++ b/app/src/main/java/com/example/util/StripePayoutClient.kt
+@@ -63,6 +63,13 @@ object StripePayoutClient {
+         OkHttpClient.Builder()
+             .connectTimeout(15, TimeUnit.SECONDS)
+             .readTimeout(25, TimeUnit.SECONDS)
++            .addInterceptor { chain ->
++                chain.proceed(
++                    chain.request().newBuilder()
++                        .header("Authorization", "Bearer ${BackendAuth.current}")
++                        .build()
++                )
++            }
+             .build()
+     }
+ 
+diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup_rules.xml
+index 90529f8..bb01755 100644
+--- a/app/src/main/res/xml/backup_rules.xml
++++ b/app/src/main/res/xml/backup_rules.xml
+@@ -6,6 +6,7 @@
+    See https://developer.android.com/about/versions/12/backup-restore
+ -->
+ <full-backup-content>
++    <exclude domain="sharedpref" path="backend_auth.xml"/>
+     <!--
+    <include domain="sharedpref" path="."/>
+    <exclude domain="sharedpref" path="device.xml"/>
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+index 0c4f95c..e74a153 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -5,6 +5,7 @@
+ -->
+ <data-extraction-rules>
+     <cloud-backup>
++        <exclude domain="sharedpref" path="backend_auth.xml"/>
+         <!-- TODO: Use <include> and <exclude> to control what is backed up.
+         <include .../>
+         <exclude .../>
+@@ -16,4 +17,7 @@
+         <exclude .../>
+     </device-transfer>
+     -->
++    <device-transfer>
++        <exclude domain="sharedpref" path="backend_auth.xml"/>
++    </device-transfer>
+ </data-extraction-rules>
+diff --git a/backend/.env.example b/backend/.env.example
+deleted file mode 100644
+index 5d75635..0000000
+--- a/backend/.env.example
++++ /dev/null
+@@ -1,5 +0,0 @@
+-# Server-only secrets for the FastAPI Stripe Checkout backend.
+-# Never commit backend/.env or place STRIPE_SECRET_KEY in the root Android .env.
+-STRIPE_SECRET_KEY=sk_test_...
+-STRIPE_PRICE_ID=price_...
+-APP_URL=http://localhost:8000
+diff --git a/backend/main.py b/backend/main.py
+deleted file mode 100644
+index d63d521..0000000
+--- a/backend/main.py
++++ /dev/null
+@@ -1,80 +0,0 @@
+-import os
+-from typing import Optional
+-from urllib.parse import urlparse
+-
+-from fastapi import FastAPI, HTTPException
+-from pydantic import BaseModel
+-from stripe import StripeClient, StripeError
+-
+-app = FastAPI(title="Oistars Billing Stripe Checkout API")
+-
+-ALLOWED_MODES = {"payment", "subscription"}
+-INTEGRATION_IDENTIFIER = "web_checkout_qzvtkmra"
+-
+-
+-class CheckoutSessionRequest(BaseModel):
+-    mode: Optional[str] = "payment"
+-    invoiceId: Optional[str] = None
+-    invoiceNumber: Optional[str] = None
+-
+-
+-def _get_validated_app_url() -> str:
+-    raw = os.environ.get("APP_URL", "").strip().rstrip("/")
+-    parsed = urlparse(raw)
+-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+-        raise HTTPException(
+-            status_code=500,
+-            detail="APP_URL must be configured with a valid http:// or https:// origin.",
+-        )
+-    return f"{parsed.scheme}://{parsed.netloc}"
+-
+-
+-def _get_stripe_client() -> StripeClient:
+-    secret_key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+-    if not secret_key or secret_key == "sk_test_...":
+-        raise HTTPException(
+-            status_code=500,
+-            detail="STRIPE_SECRET_KEY is not configured on the server.",
+-        )
+-    return StripeClient(secret_key)
+-
+-
+-@app.post("/create-checkout-session")
+-def create_checkout_session(payload: Optional[CheckoutSessionRequest] = None):
+-    client = _get_stripe_client()
+-    price_id = os.environ.get("STRIPE_PRICE_ID", "").strip()
+-    if not price_id or price_id == "price_...":
+-        raise HTTPException(
+-            status_code=500,
+-            detail="STRIPE_PRICE_ID is not configured on the server.",
+-        )
+-
+-    app_url = _get_validated_app_url()
+-    requested_mode = (payload.mode if payload and payload.mode else "payment").strip().lower()
+-    mode = requested_mode if requested_mode in ALLOWED_MODES else "payment"
+-
+-    params = {
+-        "mode": mode,  # "subscription" for monthly or yearly
+-        "line_items": [{"price": price_id, "quantity": 1}],
+-        "success_url": f"{app_url}/success?session_id={{CHECKOUT_SESSION_ID}}",
+-        "cancel_url": f"{app_url}/cancel",
+-        "integration_identifier": INTEGRATION_IDENTIFIER,
+-    }
+-
+-    metadata = {}
+-    if payload and payload.invoiceId:
+-        metadata["invoice_id"] = payload.invoiceId.strip()[:64]
+-    if payload and payload.invoiceNumber:
+-        metadata["invoice_number"] = payload.invoiceNumber.strip()[:64]
+-    if metadata:
+-        params["metadata"] = metadata
+-
+-    try:
+-        session = client.v1.checkout.sessions.create(params)
+-    except StripeError:
+-        raise HTTPException(
+-            status_code=500,
+-            detail="Unable to create Stripe Checkout Session. Check server logs and API keys.",
+-        )
+-
+-    return {"url": session.url}
+diff --git a/backend/requirements.txt b/backend/requirements.txt
+deleted file mode 100644
+index a2b20e7..0000000
+--- a/backend/requirements.txt
++++ /dev/null
+@@ -1,4 +0,0 @@
+-fastapi>=0.115.0
+-uvicorn>=0.32.0
+-stripe>=11.0.0
+-pydantic>=2.9.0
+diff --git a/server/.env.example b/server/.env.example
+index 401e801..b4ec68e 100644
+--- a/server/.env.example
++++ b/server/.env.example
+@@ -19,5 +19,9 @@ PORT=8000
+ # STRIPE_CONNECTED_ACCOUNT_ID=acct_...
+ 
+ # Owner business profile used when creating the Stripe Connect Express payout account.
+-STRIPE_OWNER_EMAIL=joeyaleskantelt1@gmail.com
++STRIPE_OWNER_EMAIL=you@example.com
+ STRIPE_COMPANY_NAME=OISTARS
++
++# Required. Protects invoice registration and payouts. Generate: openssl rand -hex 32
++# Type the same value into the app when it asks. Never commit it.
++ADMIN_API_KEY=
+diff --git a/server/public/checkout.js b/server/public/checkout.js
+index 86161da..aa7ca61 100644
+--- a/server/public/checkout.js
++++ b/server/public/checkout.js
+@@ -23,14 +23,27 @@ function showBanner(message, type) {
+ }
+ 
+ async function initializeCheckout() {
+-  const params = new URLSearchParams(window.location.search);
+-  const mode = params.get("mode") === "payment" ? "payment" : "subscription";
+-  const invoiceId = params.get("invoice_id") || "";
+-  const invoiceNumber = params.get("invoice_number") || "";
++  const token = new URLSearchParams(window.location.search).get("token") || "";
+ 
+   const summary = document.getElementById("invoice-summary");
+-  if (summary && invoiceNumber) {
+-    summary.textContent = `Invoice ${invoiceNumber} (${mode === "subscription" ? "Recurring" : "One-time"})`;
++  try {
++    const res = await fetch(`/api/invoices/${encodeURIComponent(token)}`);
++    const invoice = await res.json();
++    if (!res.ok) throw new Error(invoice.error);
++    const amount = new Intl.NumberFormat(undefined, {
++      style: "currency",
++      currency: invoice.currency.toUpperCase(),
++    }).format(invoice.amountMinor / 100);
++    if (summary) {
++      summary.textContent = `Invoice ${invoice.invoiceNumber}: ${amount} (${invoice.interval || "one-time"})`;
++    }
++    if (invoice.paid) {
++      showBanner("This invoice is already paid.", "error");
++      return;
++    }
++  } catch (err) {
++    showBanner(err.message || "Invoice link is not valid.", "error");
++    return;
+   }
+ 
+   let publishableKey;
+@@ -57,7 +70,7 @@ async function initializeCheckout() {
+   const clientSecret = fetch("/api/create-checkout-session", {
+     method: "POST",
+     headers: { "Content-Type": "application/json" },
+-    body: JSON.stringify({ mode, invoiceId, invoiceNumber }),
++    body: JSON.stringify({ token }),
+   })
+     .then(async (response) => {
+       const json = await response.json();
+diff --git a/server/server.js b/server/server.js
+index d60b899..4ee5701 100644
+--- a/server/server.js
++++ b/server/server.js
+@@ -2,6 +2,7 @@ require("dotenv").config();
+ 
+ const fs = require("fs");
+ const path = require("path");
++const crypto = require("crypto");
+ const express = require("express");
+ const Stripe = require("stripe");
+ 
+@@ -10,7 +11,15 @@ const SESSION_ID_PATTERN = /^cs_(test|live)_[A-Za-z0-9]+$/;
+ const ACCOUNT_ID_PATTERN = /^acct_[A-Za-z0-9]+$/;
+ const COUNTRY_CODE_PATTERN = /^[A-Z]{2}$/;
+ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+-const ALLOWED_MODES = new Set(["payment", "subscription"]);
++const ALLOWED_CURRENCIES = new Set(["eur", "usd", "gbp", "chf", "sek", "nok", "dkk", "pln"]);
++const INTERVALS = {
++  biweekly: { interval: "week", interval_count: 2 },
++  monthly: { interval: "month", interval_count: 1 },
++  quarterly: { interval: "month", interval_count: 3 },
++  annual: { interval: "year", interval_count: 1 },
++};
++const TOKEN_PATTERN = /^[a-f0-9]{48}$/;
++const INVOICE_STATE_FILE = process.env.INVOICE_STATE_FILE || path.join(__dirname, ".invoices.json");
+ const ALLOWED_PAYOUT_COUNTRIES = new Set([
+   "US", "GB", "CA", "DE", "FR", "NL", "IE", "ES", "IT", "BE",
+   "AT", "PT", "FI", "LU", "CH", "SE", "NO", "DK", "PL", "AU", "SG", "JP",
+@@ -26,7 +35,7 @@ const IBAN_FORMAT_PATTERN = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/;
+ const ALLOWED_HOLDER_TYPES = new Set(["company", "individual"]);
+ const PLACEHOLDER_RETURN_ORIGIN = "https://example.com";
+ const PAYOUT_STATE_FILE = path.join(__dirname, ".payout-account.json");
+-const DEFAULT_OWNER_EMAIL = (process.env.STRIPE_OWNER_EMAIL || "joeyaleskantelt1@gmail.com").trim();
++const DEFAULT_OWNER_EMAIL = (process.env.STRIPE_OWNER_EMAIL || "").trim();
+ const DEFAULT_COMPANY_NAME = (process.env.STRIPE_COMPANY_NAME || "OISTARS").trim();
+ 
+ const app = express();
+@@ -159,6 +168,51 @@ function sanitizeMetadataValue(value, maxLength = 100) {
+   return normalized.slice(0, maxLength);
+ }
+ 
++// Invoices registered by the business. Amounts are only ever read from here.
++// A JSON file suits ONE server instance with a persistent disk; use a database beyond that.
++// A corrupt file stops the server on purpose, so paid records are never overwritten.
++const invoices = fs.existsSync(INVOICE_STATE_FILE)
++  ? JSON.parse(fs.readFileSync(INVOICE_STATE_FILE, "utf8"))
++  : {};
++
++function saveInvoices() {
++  const tmp = `${INVOICE_STATE_FILE}.tmp`;
++  fs.writeFileSync(tmp, JSON.stringify(invoices, null, 2), { mode: 0o600 });
++  fs.renameSync(tmp, INVOICE_STATE_FILE);
++}
++
++function findInvoice(token) {
++  return typeof token === "string" && TOKEN_PATTERN.test(token) && Object.hasOwn(invoices, token)
++    ? invoices[token]
++    : null;
++}
++
++const sha256 = (value) => crypto.createHash("sha256").update(value).digest();
++
++// Fails closed: without a long ADMIN_API_KEY every protected route is refused.
++function requireAdmin(req, res, next) {
++  const expected = (process.env.ADMIN_API_KEY || "").trim();
++  if (expected.length < 32) {
++    return res.status(503).json({ error: "ADMIN_API_KEY (32+ characters) is not set on the server." });
++  }
++  const given = (req.get("authorization") || "").replace(/^Bearer /, "");
++  if (!crypto.timingSafeEqual(sha256(given), sha256(expected))) {
++    return res.status(401).json({ error: "Invalid backend API key." });
++  }
++  return next();
++}
++
++// In-memory limit per IP. Behind a proxy, set TRUST_PROXY=1.
++if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
++const hits = new Map();
++setInterval(() => hits.clear(), 60_000).unref();
++function rateLimit(req, res, next) {
++  const count = (hits.get(req.ip) || 0) + 1;
++  hits.set(req.ip, count);
++  if (count > 60) return res.status(429).json({ error: "Too many requests. Try again in a minute." });
++  return next();
++}
++
+ // Mount webhook endpoint before express.json() so signature verification gets raw bytes.
+ app.post("/api/webhook", express.raw({ type: "application/json" }), (req, res) => {
+   const stripe = getStripeClient();
+@@ -184,10 +238,20 @@ app.post("/api/webhook", express.raw({ type: "application/json" }), (req, res) =
+   }
+ 
+   switch (event.type) {
+-    case "checkout.session.completed": {
++    case "checkout.session.completed":
++    case "checkout.session.async_payment_succeeded": {
+       const session = event.data.object;
+-      console.log("Checkout completed:", session.id, "invoice:", session.metadata?.invoice_number || "n/a");
+-      // TODO: Mark the corresponding invoice as Paid in your datastore and fulfill the order.
++      const record = findInvoice(session.metadata?.invoice_token);
++      if (
++        record &&
++        session.payment_status === "paid" &&
++        session.amount_total === record.amountMinor &&
++        session.currency === record.currency
++      ) {
++        record.paid = true;
++        record.sessionId = session.id;
++        saveInvoices();
++      }
+       break;
+     }
+     case "account.updated": {
+@@ -216,6 +280,8 @@ app.post("/api/webhook", express.raw({ type: "application/json" }), (req, res) =
+ app.use(express.json());
+ app.use(express.urlencoded({ extended: true }));
+ app.use(express.static(path.join(__dirname, "public")));
++app.use("/api", rateLimit);
++app.use("/api/payout", requireAdmin);
+ 
+ app.get("/api/config", (_req, res) => {
+   const publishableKey = (process.env.STRIPE_PUBLISHABLE_KEY || "").trim();
+@@ -227,61 +293,117 @@ app.get("/api/config", (_req, res) => {
+   return res.json({ publishableKey });
+ });
+ 
+-app.post(["/api/create-checkout-session", "/create-checkout-session"], async (req, res) => {
+-  const stripe = getStripeClient();
+-  if (!stripe) {
+-    return res.status(500).json({
+-      error: "STRIPE_SECRET_KEY is not configured on the server. See STRIPE_INTEGRATION_TODO.md.",
+-    });
++// Business only: register what a customer owes. Returns the paid state if already registered.
++app.post("/api/invoices", rateLimit, requireAdmin, async (req, res) => {
++  const invoiceId = sanitizeMetadataValue(req.body?.invoiceId, 64);
++  const invoiceNumber = sanitizeMetadataValue(req.body?.invoiceNumber, 64);
++  const amountMinor = req.body?.amountMinor;
++  const currency = String(req.body?.currency || "").toLowerCase();
++  const interval = req.body?.interval || null;
++  if (
++    !invoiceId ||
++    !invoiceNumber ||
++    !Number.isInteger(amountMinor) ||
++    amountMinor < 50 ||
++    amountMinor > 99999999 ||
++    !ALLOWED_CURRENCIES.has(currency) ||
++    (interval !== null && !Object.hasOwn(INTERVALS, interval))
++  ) {
++    return res.status(400).json({ error: "Invalid invoice number, amount, currency or interval." });
++  }
++
++  const same = Object.entries(invoices).filter(
++    ([, r]) => r.invoiceId === invoiceId && r.invoiceNumber === invoiceNumber
++  );
++  const match = same.find(
++    ([, r]) => !r.void && r.amountMinor === amountMinor && r.currency === currency && r.interval === interval
++  );
++  if (match) {
++    return res.json({ token: match[0], paid: match[1].paid, sessionId: match[1].sessionId || null });
++  }
++
++  // The amount changed: close older unpaid links so they cannot be paid anymore.
++  try {
++    for (const [, old] of same.filter(([, r]) => !r.paid && !r.void)) {
++      if (old.sessionId) {
++        const stripe = getStripeClient();
++        const session = await stripe.checkout.sessions.retrieve(old.sessionId);
++        if (session.status === "complete") {
++          return res.status(409).json({ error: "An earlier payment for this invoice is still processing." });
++        }
++        if (session.status === "open") await stripe.checkout.sessions.expire(old.sessionId);
++      }
++      old.void = true;
++    }
++  } catch (err) {
++    console.error("Failed to close an older Checkout Session:", err.type || err.message);
++    return res.status(500).json({ error: "Unable to replace the earlier payment link." });
+   }
+ 
+-  // TODO: Set default mode to "payment" for one-time charges or "subscription" for recurring billing.
+-  const requestedMode = typeof req.body?.mode === "string" ? req.body.mode.trim() : "subscription";
+-  const mode = ALLOWED_MODES.has(requestedMode) ? requestedMode : "subscription";
++  const token = crypto.randomBytes(24).toString("hex");
++  invoices[token] = { invoiceId, invoiceNumber, amountMinor, currency, interval, paid: false, attempt: 0 };
++  saveInvoices();
++  return res.status(201).json({ token, paid: false, sessionId: null });
++});
+ 
+-  const domain = getValidatedDomain();
+-  const invoiceId = sanitizeMetadataValue(req.body?.invoiceId, 64);
+-  const invoiceNumber = sanitizeMetadataValue(req.body?.invoiceNumber, 64);
++// Public: the unguessable token only reveals what the payer needs to see.
++app.get("/api/invoices/:token", (req, res) => {
++  const record = findInvoice(req.params.token);
++  if (!record || record.void) return res.status(404).json({ error: "Invoice link is not valid." });
++  const { invoiceNumber, amountMinor, currency, interval, paid } = record;
++  return res.json({ invoiceNumber, amountMinor, currency, interval, paid });
++});
+ 
+-  const sessionParams = {
+-    ui_mode: "form",
+-    billing_address_collection: "auto",
+-    phone_number_collection: { enabled: false },
+-    automatic_tax: { enabled: false },
+-    submit_type: "auto",
+-    saved_payment_method_options: {
+-      payment_method_save: "enabled",
+-    },
+-    integration_identifier: "custom_embedded_web_0001",
+-    mode,
+-    // TODO: Replace return_url origin via DOMAIN in server/.env, keeping {CHECKOUT_SESSION_ID}.
+-    return_url: `${domain}/return.html?session_id={CHECKOUT_SESSION_ID}`,
+-    // TODO: Replace price_... with your actual Stripe Price ID from the Dashboard or API.
+-    line_items: [{ price: "price_...", quantity: 1 }],
+-  };
+-
+-  if (mode === "subscription") {
+-    sessionParams.payment_method_collection = "always";
+-  }
+-
+-  if (invoiceId || invoiceNumber) {
+-    sessionParams.metadata = {};
+-    if (invoiceId) {
+-      sessionParams.metadata.invoice_id = invoiceId;
+-    }
+-    if (invoiceNumber) {
+-      sessionParams.metadata.invoice_number = invoiceNumber;
+-    }
++// Public: the request carries only a token. The price comes from the stored invoice.
++app.post(["/api/create-checkout-session", "/create-checkout-session"], rateLimit, async (req, res) => {
++  const stripe = getStripeClient();
++  if (!stripe) {
++    return res.status(500).json({ error: "STRIPE_SECRET_KEY is not configured on the server." });
+   }
++  const token = req.body?.token;
++  const record = findInvoice(token);
++  if (!record || record.void) return res.status(404).json({ error: "Invoice link is not valid." });
++  if (record.paid) return res.status(409).json({ error: "This invoice is already paid." });
+ 
+   try {
+-    const session = await stripe.checkout.sessions.create(sessionParams);
++    if (record.sessionId) {
++      const existing = await stripe.checkout.sessions.retrieve(record.sessionId);
++      if (existing.status === "open") return res.json({ client_secret: existing.client_secret });
++      if (existing.status === "complete") {
++        return res.status(409).json({ error: "A payment for this invoice was already submitted." });
++      }
++      record.sessionId = null;
++      record.attempt += 1;
++    }
++
++    const recurring = record.interval ? INTERVALS[record.interval] : null;
++    const params = {
++      ui_mode: "form",
++      integration_identifier: "custom_embedded_web_0001",
++      mode: recurring ? "subscription" : "payment",
++      return_url: `${getValidatedDomain()}/return.html?session_id={CHECKOUT_SESSION_ID}`,
++      line_items: [
++        {
++          quantity: 1,
++          price_data: {
++            currency: record.currency,
++            unit_amount: record.amountMinor,
++            product_data: { name: `Invoice ${record.invoiceNumber}` },
++            ...(recurring ? { recurring } : {}),
++          },
++        },
++      ],
++      metadata: { invoice_token: token, invoice_number: record.invoiceNumber },
++    };
++    const session = await stripe.checkout.sessions.create(params, {
++      idempotencyKey: `invoice-${token}-${record.attempt}`,
++    });
++    record.sessionId = session.id;
++    saveInvoices();
+     return res.json({ client_secret: session.client_secret });
+   } catch (err) {
+     console.error("Failed to create Stripe Checkout Session:", err.type || err.message);
+-    return res.status(500).json({
+-      error: "Unable to create Checkout Session. Check server logs and STRIPE_INTEGRATION_TODO.md.",
+-    });
++    return res.status(500).json({ error: "Unable to create Checkout Session. Check server logs." });
+   }
+ });
+

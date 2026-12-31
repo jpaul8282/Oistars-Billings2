@@ -123,9 +123,14 @@ class OwnerPayoutLiveUiTest {
         composeTestRule.onNodeWithTag("live_payout_gateway_strip").assertIsDisplayed()
         composeTestRule.onNodeWithText("Stripe Setup Needed").assertIsDisplayed()
         composeTestRule.onNodeWithText("ING Setup Needed").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("live_stripe_connect_card"))
         composeTestRule.onNodeWithTag("live_stripe_connect_card").assertIsDisplayed()
         composeTestRule.onNodeWithText("Stripe API Key Not Configured").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_manage_payout_destination").assertIsDisplayed()
 
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("live_payout_gateway_strip"))
         composeTestRule.onNodeWithTag("btn_refresh_live_gateway").performClick()
         composeTestRule.waitForIdle()
         assertTrue(refreshCalled)
@@ -188,6 +193,8 @@ class OwnerPayoutLiveUiTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Stripe Live").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("owner_payout_screen")
+            .performScrollToNode(hasTestTag("live_stripe_connect_card"))
         composeTestRule.onNodeWithText("LIVE MODE").assertIsDisplayed()
         composeTestRule.onNodeWithText("Account: acct_1OistarsLive").assertIsDisplayed()
         composeTestRule.onNodeWithText("External Bank: ING Bank N.V. •••• 2146").assertIsDisplayed()

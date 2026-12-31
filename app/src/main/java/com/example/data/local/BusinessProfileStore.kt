@@ -58,7 +58,15 @@ class BusinessProfileStore(context: Context) {
                 .coerceIn(0.2f, 1.0f),
             spatialAmbientGrid = prefs.getBoolean(KEY_SPATIAL_AMBIENT_GRID, true),
             logoPath = prefs.getString(KEY_LOGO_PATH, "") ?: "",
-            livePayoutMode = prefs.getBoolean(KEY_LIVE_PAYOUT_MODE, false)
+            livePayoutMode = prefs.getBoolean(KEY_LIVE_PAYOUT_MODE, false),
+            stripeOwnerEmail = prefs.getString(KEY_STRIPE_OWNER_EMAIL, BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL)
+                ?.takeIf { it.isNotBlank() } ?: BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL,
+            stripeCompanyName = prefs.getString(KEY_STRIPE_COMPANY_NAME, BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME)
+                ?.takeIf { it.isNotBlank() } ?: BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME,
+            stripeAccountId = prefs.getString(KEY_STRIPE_ACCOUNT_ID, "") ?: "",
+            stripePayoutCountry = prefs.getString(KEY_STRIPE_PAYOUT_COUNTRY, BusinessProfile.DEFAULT_STRIPE_COUNTRY)
+                ?.takeIf { it.isNotBlank() } ?: BusinessProfile.DEFAULT_STRIPE_COUNTRY,
+            stripeConnectionRemoved = prefs.getBoolean(KEY_STRIPE_CONNECTION_REMOVED, false)
         )
     }
 
@@ -78,7 +86,11 @@ class BusinessProfileStore(context: Context) {
             ),
             bicCode = profile.bicCode.replace(Regex("\\s+"), "").uppercase()
                 .ifBlank { BusinessProfile.DEFAULT_BIC },
-            defaultVatRate = profile.defaultVatRate.coerceIn(0.0, 100.0)
+            defaultVatRate = profile.defaultVatRate.coerceIn(0.0, 100.0),
+            stripeOwnerEmail = profile.stripeOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL },
+            stripeCompanyName = profile.stripeCompanyName.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME },
+            stripeAccountId = profile.stripeAccountId.trim(),
+            stripePayoutCountry = profile.stripePayoutCountry.trim().uppercase().ifBlank { BusinessProfile.DEFAULT_STRIPE_COUNTRY }
         )
 
         val encryptedIban = SecureFieldCipher.encrypt(sanitized.normalizedIban)
@@ -105,6 +117,11 @@ class BusinessProfileStore(context: Context) {
             .putBoolean(KEY_SPATIAL_AMBIENT_GRID, sanitized.spatialAmbientGrid)
             .putString(KEY_LOGO_PATH, sanitized.logoPath)
             .putBoolean(KEY_LIVE_PAYOUT_MODE, sanitized.livePayoutMode)
+            .putString(KEY_STRIPE_OWNER_EMAIL, sanitized.stripeOwnerEmail)
+            .putString(KEY_STRIPE_COMPANY_NAME, sanitized.stripeCompanyName)
+            .putString(KEY_STRIPE_ACCOUNT_ID, sanitized.stripeAccountId)
+            .putString(KEY_STRIPE_PAYOUT_COUNTRY, sanitized.stripePayoutCountry)
+            .putBoolean(KEY_STRIPE_CONNECTION_REMOVED, sanitized.stripeConnectionRemoved)
             .apply()
 
         return sanitized
@@ -172,5 +189,10 @@ class BusinessProfileStore(context: Context) {
         private const val KEY_SPATIAL_AMBIENT_GRID = "spatial_ambient_grid"
         private const val KEY_LOGO_PATH = "business_logo_path"
         private const val KEY_LIVE_PAYOUT_MODE = "live_payout_mode"
+        private const val KEY_STRIPE_OWNER_EMAIL = "stripe_owner_email"
+        private const val KEY_STRIPE_COMPANY_NAME = "stripe_company_name"
+        private const val KEY_STRIPE_ACCOUNT_ID = "stripe_account_id"
+        private const val KEY_STRIPE_PAYOUT_COUNTRY = "stripe_payout_country"
+        private const val KEY_STRIPE_CONNECTION_REMOVED = "stripe_connection_removed"
     }
 }

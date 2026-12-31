@@ -25,7 +25,12 @@ data class BusinessProfile(
     val spatialIntensity: Float = DEFAULT_SPATIAL_INTENSITY,
     val spatialAmbientGrid: Boolean = true,
     val logoPath: String = "",
-    val livePayoutMode: Boolean = false
+    val livePayoutMode: Boolean = false,
+    val stripeOwnerEmail: String = DEFAULT_STRIPE_OWNER_EMAIL,
+    val stripeCompanyName: String = DEFAULT_STRIPE_COMPANY_NAME,
+    val stripeAccountId: String = "",
+    val stripePayoutCountry: String = DEFAULT_STRIPE_COUNTRY,
+    val stripeConnectionRemoved: Boolean = false
 ) {
     val normalizedIban: String
         get() = ibanNumber.replace(Regex("\\s+"), "").uppercase()
@@ -67,6 +72,9 @@ data class BusinessProfile(
         const val DEFAULT_VAT_RATE = 21.0
         const val DEFAULT_APP_LANGUAGE = "system"
         const val DEFAULT_SPATIAL_INTENSITY = 0.7f
+        const val DEFAULT_STRIPE_OWNER_EMAIL = "joeyaleskantelt1@gmail.com"
+        const val DEFAULT_STRIPE_COMPANY_NAME = "OISTARS"
+        const val DEFAULT_STRIPE_COUNTRY = "NL"
         val SUPPORTED_LANGUAGES = listOf("system", "en", "nl")
 
         private val IBAN_REGEX = Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$")

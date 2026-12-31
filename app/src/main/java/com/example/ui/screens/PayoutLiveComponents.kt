@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Webhook
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -216,19 +219,23 @@ fun LiveStripeConnectCard(
     stripeState: StripeLiveBalanceState,
     isSyncing: Boolean,
     onRefreshStripe: () -> Unit,
+    onOpenPayoutDestination: (() -> Unit)? = null,
+    onRemoveOldConnection: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isReady = stripeState.isConfigured && stripeState.errorMessage == null
+    val isReady = stripeState.isConfigured && stripeState.errorMessage == null && !stripeState.connectionRemoved
     val statusColor = when {
+        stripeState.connectionRemoved -> StatusOverdue
         !stripeState.isConfigured -> StatusPending
         stripeState.errorMessage != null -> StatusOverdue
         stripeState.isLiveMode -> StatusPaid
         else -> OceanBlue
     }
     val modeBadgeText = when {
+        stripeState.connectionRemoved -> stringResource(R.string.payout_live_badge_removed)
         stripeState.errorMessage != null -> stringResource(R.string.payout_live_badge_error)
         !stripeState.isConfigured && stripeState.publishableKeyConfigured ->
-            if (stripeState.isLiveMode) "FITTRACK LIVE" else "FITTRACK READY"
+            if (stripeState.isLiveMode) stringResource(R.string.payout_live_badge_live) else stringResource(R.string.payout_live_badge_ready)
         !stripeState.isConfigured -> stringResource(R.string.payout_live_badge_key_req)
         stripeState.isLiveMode -> stringResource(R.string.payout_live_badge_live)
         else -> stringResource(R.string.payout_live_badge_test)
@@ -290,12 +297,16 @@ fun LiveStripeConnectCard(
                             }
                         }
                         Text(
-                            text = stripeState.accountId?.let { stringResource(R.string.payout_live_stripe_account, it) }
-                                ?: if (stripeState.publishableKeyConfigured) {
-                                    "${stripeState.destinationLabel}: ${stripeState.maskedPublishableKey}"
-                                } else {
-                                    stringResource(R.string.payout_live_stripe_rail)
-                                },
+                            text = when {
+                                stripeState.connectionRemoved ->
+                                    stringResource(R.string.payout_live_owner_email, stripeState.ownerEmail)
+                                stripeState.accountId != null ->
+                                    stringResource(R.string.payout_live_stripe_account, stripeState.accountId)
+                                stripeState.publishableKeyConfigured ->
+                                    "${stripeState.ownerEmail} • ${stripeState.maskedPublishableKey}"
+                                else ->
+                                    stringResource(R.string.payout_live_owner_email, stripeState.ownerEmail)
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -492,6 +503,49 @@ fun LiveStripeConnectCard(
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 15.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (onOpenPayoutDestination != null || onRemoveOldConnection != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onOpenPayoutDestination != null) {
+                        Button(
+                            onClick = onOpenPayoutDestination,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_manage_payout_destination")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.payout_live_setup_dest_btn),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (onRemoveOldConnection != null && !stripeState.connectionRemoved) {
+                        OutlinedButton(
+                            onClick = onRemoveOldConnection,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusOverdue),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_quick_remove_stripe_conn")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.payout_live_remove_conn_btn),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
                     }

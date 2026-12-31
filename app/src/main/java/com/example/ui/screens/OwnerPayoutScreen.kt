@@ -160,6 +160,28 @@ fun OwnerPayoutScreen(
     ),
     onToggleLivePayoutMode: (Boolean) -> Unit = {},
     onOpenNeuralBot: (() -> Unit)? = null,
+    onSaveStripePayoutDestination: (
+        ownerEmail: String,
+        companyName: String,
+        country: String,
+        iban: String,
+        bankName: String,
+        currency: String
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onStartStripeOnboarding: (
+        ownerEmail: String,
+        companyName: String,
+        country: String
+    ) -> Unit = { _, _, _ -> },
+    onSaveStripeIban: (
+        iban: String,
+        currency: String,
+        country: String,
+        accountHolderName: String,
+        accountHolderType: String
+    ) -> Unit = { _, _, _, _, _ -> },
+    onOpenExpressDashboard: () -> Unit = {},
+    onRemoveOldStripeConnection: (nextOwnerEmail: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeOwnerName = businessProfile.billingOwnerName.ifBlank { ownerName }
@@ -170,6 +192,7 @@ fun OwnerPayoutScreen(
     val activeNormalizedIban = businessProfile.normalizedIban
     val activeBic = businessProfile.normalizedBic
     var showRequestDialog by remember { mutableStateOf(false) }
+    var showPayoutDestinationDialog by remember { mutableStateOf(false) }
     var selectedPayoutForDetail by remember { mutableStateOf<PayoutEntity?>(null) }
     var selectedStatusFilter by remember { mutableStateOf("ALL") }
 
@@ -291,7 +314,13 @@ fun OwnerPayoutScreen(
             LiveStripeConnectCard(
                 stripeState = stripeBalanceState,
                 isSyncing = isPayoutSyncing,
-                onRefreshStripe = onRefreshLiveFeed
+                onRefreshStripe = onRefreshLiveFeed,
+                onOpenPayoutDestination = { showPayoutDestinationDialog = true },
+                onRemoveOldConnection = {
+                    onRemoveOldStripeConnection(
+                        businessProfile.stripeOwnerEmail.ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL }
+                    )
+                }
             )
         }
 
@@ -996,6 +1025,29 @@ fun OwnerPayoutScreen(
             onDeletePayout = {
                 onDeletePayout(payout)
                 selectedPayoutForDetail = null
+            }
+        )
+    }
+
+    if (showPayoutDestinationDialog) {
+        com.example.ui.components.PayoutDestinationDialog(
+            businessProfile = businessProfile,
+            stripeState = stripeBalanceState,
+            onDismiss = { showPayoutDestinationDialog = false },
+            onSaveDestination = { email, company, country, ibanVal, bank, curr ->
+                onSaveStripePayoutDestination(email, company, country, ibanVal, bank, curr)
+                showPayoutDestinationDialog = false
+            },
+            onStartStripeOnboarding = { email, company, country ->
+                onStartStripeOnboarding(email, company, country)
+            },
+            onSaveStripeIban = { ibanVal, curr, country, holder, holderType ->
+                onSaveStripeIban(ibanVal, curr, country, holder, holderType)
+            },
+            onOpenExpressDashboard = onOpenExpressDashboard,
+            onRemoveOldConnection = { nextEmail ->
+                onRemoveOldStripeConnection(nextEmail)
+                showPayoutDestinationDialog = false
             }
         )
     }

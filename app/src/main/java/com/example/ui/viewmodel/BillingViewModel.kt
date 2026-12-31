@@ -180,6 +180,136 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
         return persisted
     }
 
+    fun saveStripePayoutDestination(
+        ownerEmail: String,
+        companyName: String,
+        country: String,
+        iban: String,
+        bankName: String,
+        currency: String
+    ): BusinessProfile {
+        val current = _businessProfile.value
+        val updated = current.copy(
+            stripeOwnerEmail = ownerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL },
+            stripeCompanyName = companyName.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_COMPANY_NAME },
+            stripePayoutCountry = country.trim().uppercase().ifBlank { BusinessProfile.DEFAULT_STRIPE_COUNTRY },
+            ibanNumber = iban.trim().ifBlank { current.ibanNumber },
+            bankName = bankName.trim().ifBlank { current.bankName },
+            currency = BusinessProfile.parseCurrencyCode(currency.ifBlank { current.currency }),
+            stripeConnectionRemoved = false
+        )
+        val persisted = businessProfileStore.save(updated)
+        _businessProfile.value = persisted
+        payoutLiveService.syncDestinationFromProfile(persisted)
+        _userFeedbackMessage.value = "Stripe payout destination saved for ${persisted.stripeOwnerEmail}."
+        return persisted
+    }
+
+    fun removeOldStripeConnection(
+        nextOwnerEmail: String = BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL,
+        onComplete: ((String) -> Unit)? = null
+    ) {
+        val cleanEmail = nextOwnerEmail.trim().ifBlank { BusinessProfile.DEFAULT_STRIPE_OWNER_EMAIL }
+        val updated = _businessProfile.value.copy(
+            stripeAccountId = "",
+            stripeOwnerEmail = cleanEmail,
+            stripeConnectionRemoved = true
+        )
+        val persisted = businessProfileStore.save(updated)
+        _businessProfile.value = persisted
+        payoutLiveService.resetStripeConnectionLocally(cleanEmail)
+        viewModelScope.launch {
+            payoutLiveService.disconnectStripeConnection(cleanEmail)
+            val msg = "Old Stripe connection removed. Ready to connect $cleanEmail."
+            _userFeedbackMessage.value = msg
+            onComplete?.invoke(msg)
+        }
+    }
+
+    fun startStripeOnboarding(
+        ownerEmail: String,
+        companyName: String,
+        country: String,
+        onOpenUrl: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val saved = saveStripePayoutDestination(
+                ownerEmail = ownerEmail,
+                companyName = companyName,
+                country = country,
+                iban = _businessProfile.value.ibanNumber,
+                bankName = _businessProfile.value.bankName,
+                currency = _businessProfile.value.currency
+            )
+            payoutLiveService.createStripeOnboardingLink(
+                ownerEmail = saved.stripeOwnerEmail,
+                companyName = saved.stripeCompanyName,
+                country = saved.stripePayoutCountry
+            ).onSuccess { result ->
+                val updated = businessProfileStore.save(
+                    _businessProfile.value.copy(
+                        stripeAccountId = result.accountId,
+                        stripeOwnerEmail = result.ownerEmail,
+                        stripeCompanyName = result.companyName,
+                        stripePayoutCountry = result.country,
+                        stripeConnectionRemoved = false
+                    )
+                )
+                _businessProfile.value = updated
+                payoutLiveService.syncDestinationFromProfile(updated)
+                onOpenUrl(result.url)
+            }.onFailure { err ->
+                onError(err.message ?: "Unable to start Stripe onboarding. Check backend configuration.")
+            }
+        }
+    }
+
+    fun saveStripeBankIban(
+        iban: String,
+        currency: String,
+        country: String,
+        accountHolderName: String,
+        accountHolderType: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            saveStripePayoutDestination(
+                ownerEmail = _businessProfile.value.stripeOwnerEmail,
+                companyName = accountHolderName.ifBlank { _businessProfile.value.stripeCompanyName },
+                country = country,
+                iban = iban,
+                bankName = _businessProfile.value.bankName,
+                currency = currency
+            )
+            payoutLiveService.saveStripePayoutIban(
+                iban = iban,
+                currency = currency,
+                country = country,
+                accountHolderName = accountHolderName,
+                accountHolderType = accountHolderType
+            ).onSuccess { result ->
+                onSuccess("Bank account saved (•••• ${result.last4} · ${result.currency}).")
+            }.onFailure { err ->
+                onError(err.message ?: "Saved locally. Connect Stripe backend to attach IBAN remotely.")
+            }
+        }
+    }
+
+    fun openStripeExpressDashboard(
+        onOpenUrl: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            payoutLiveService.createStripeDashboardLink()
+                .onSuccess(onOpenUrl)
+                .onFailure { err ->
+                    onError(err.message ?: "Unable to open Stripe Express Dashboard.")
+                }
+        }
+    }
+
     fun setDarkThemePreference(enabled: Boolean) {
         businessProfileStore.setDarkTheme(enabled)
         _businessProfile.value = _businessProfile.value.copy(isDarkTheme = enabled)
@@ -1765,7 +1895,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
                 if (pubKey.isNullOrBlank()) {
                     _userFeedbackMessage.value =
-                        "Stripe Publishable Key not configured. Add STRIPE_FITTRACK_BILLING or STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
                     return@onSuccess
                 }
                 runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
@@ -1815,7 +1945,7 @@ class BillingViewModel(application: Application) : AndroidViewModel(application)
                 val pubKey = intent.publishableKey ?: payoutLiveService.configuredPublishableKey()
                 if (pubKey.isNullOrBlank()) {
                     _userFeedbackMessage.value =
-                        "Stripe Publishable Key not configured. Add STRIPE_FITTRACK_BILLING or STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
+                        "Stripe Publishable Key not configured. Add STRIPE_PUBLISHABLE_KEY in AI Studio Secrets."
                     return@onSuccess
                 }
                 runCatching { PaymentConfiguration.init(getApplication(), pubKey) }
